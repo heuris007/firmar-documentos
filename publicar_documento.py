@@ -21,9 +21,10 @@ def run(*args):
     print("+", " ".join(args)); subprocess.run(args, cwd=REPO, check=True)
 
 def http_ok(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "publicar-documento"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.status, r.read()
+    out = subprocess.run(["curl","-s","-w","\n%{http_code}","--max-time","30",url],
+                         capture_output=True, check=True).stdout
+    body, _, code = out.rpartition(b"\n")
+    return int(code), body
 
 def verify(token):
     url = BASE + "#/firmar/" + token
