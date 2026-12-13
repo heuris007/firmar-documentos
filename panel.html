@@ -28,6 +28,10 @@ details{margin:0 0 12px}summary{font-size:18px;font-weight:700;color:#16283c;cur
    barras flotan semitransparentes SOBRE la hoja, sin robarle espacio. */
 #markOverlay{position:fixed;inset:0;z-index:50;display:none;background:#16283c;height:100dvh;width:100vw}
 #markOverlay.open{display:block}
+#viewOverlay{position:fixed;inset:0;z-index:60;display:none;background:#16283c;height:100dvh;width:100vw}
+#viewOverlay.open{display:block}
+#viewStage{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#viewStage canvas{display:block;width:100%;background:#fff;margin:0 auto}
 #markStage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0;overflow:hidden}
 .markBar{position:absolute;left:0;right:0;z-index:2;color:#fff;display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(22,40,60,.55);pointer-events:none}
 .markBar button{pointer-events:auto}
@@ -113,6 +117,14 @@ textarea{width:100%;height:70px;border:2px solid #c9a227;border-radius:10px;padd
     <button id="markDone">Listo ✓</button>
   </div>
 </div>
+<div id="viewOverlay" role="dialog" aria-label="Documento firmado">
+  <div class="markBar top">
+    <button class="sec" id="viewExit">✕ Cerrar</button>
+    <div class="info" id="viewInfo">Documento firmado</div>
+    <button class="sec" id="viewDl">Descargar</button>
+  </div>
+  <div id="viewStage"></div>
+</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -176,6 +188,38 @@ $("code").addEventListener("input",async()=>{
  if(v.length>=largo)enter();
 });
 $("block").onclick=()=>{$("panel").style.display="none";$("lock").style.display="block";$("code").value="";$("code").focus();};
+
+// Ver firmado en pantalla completa, sin descargar: se dibuja el PDF
+// hoja por hoja abarcando todo el ancho de la pantalla.
+let viewDoc=null;
+async function verFirmado(d){
+ viewDoc=d;
+ $("viewInfo").textContent=d.title+" · firmado"+(d.signedBy?" por "+d.signedBy:"");
+ const stage=$("viewStage");stage.innerHTML='<p style="color:#fff;text-align:center;padding:80px 16px">Abriendo documento…</p>';
+ $("viewOverlay").classList.add("open");document.body.style.overflow="hidden";
+ try{
+  const bytes=d.signedBytes||await (await fetch(d.signedUrl,{cache:"no-store"})).arrayBuffer();
+  const pdf=await pdfjsLib.getDocument({data:bytes.slice(0)}).promise;
+  stage.innerHTML="";
+  const ancho=stage.clientWidth||innerWidth,dpr=Math.min(devicePixelRatio||1,2);
+  for(let n=1;n<=pdf.numPages;n++){
+   const page=await pdf.getPage(n),vp0=page.getViewport({scale:1});
+   const vp=page.getViewport({scale:ancho*dpr/vp0.width});
+   const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
+   stage.appendChild(cv);
+   await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
+  }
+  stage.scrollTop=0;
+ }catch(e){stage.innerHTML='<p style="color:#fff;text-align:center;padding:80px 16px">No se pudo abrir aquí. Toca «Descargar» para guardarlo.</p>';}
+}
+$("viewExit").onclick=()=>{$("viewOverlay").classList.remove("open");document.body.style.overflow="";$("viewStage").innerHTML="";};
+$("viewDl").onclick=async()=>{
+ const d=viewDoc;if(!d)return;
+ if(d.signedBytes){download(new Blob([d.signedBytes],{type:"application/pdf"}),d.title+" - firmado.pdf");return;}
+ try{const r=await fetch(d.signedUrl,{cache:"no-store"});if(!r.ok)throw 0;
+   download(await r.blob(),d.title+" - firmado.pdf");}catch(e){}
+};
+
 // ---------- Editor ----------
 let editPdfBytes=null,editSpots=[],editPages=0,markPage=0;
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -371,16 +415,7 @@ async function render(){
   }
   if(d.status==="firmado"&&(d.signedBytes||d.signedUrl)){
    const bView=document.createElement("button");bView.className="sec";bView.textContent="Ver firmado";
-   bView.onclick=async()=>{
-    // raw.githubusercontent sirve el PDF como octet-stream+nosniff y el
-    // navegador lo muestra en blanco: se baja y se abre como PDF real.
-    const w=window.open("","_blank");
-    try{
-     const bytes=d.signedBytes||await (await fetch(d.signedUrl,{cache:"no-store"})).arrayBuffer();
-     const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
-     if(w)w.location=url;else window.open(url,"_blank");
-    }catch(e){if(w)w.location=d.signedUrl;}
-   };
+   bView.onclick=()=>verFirmado(d);
    const bDl=document.createElement("button");bDl.className="sec";bDl.textContent="Descargar firmado";
    bDl.onclick=async()=>{
     if(d.signedBytes){download(new Blob([d.signedBytes],{type:"application/pdf"}),d.title+" - firmado.pdf");return;}
