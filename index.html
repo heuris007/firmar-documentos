@@ -21,17 +21,32 @@ button{background:#0b7285;color:#fff;border:0;border-radius:10px;padding:12px 16
 button.sec{background:#e6f7f9;color:#0b7285}button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.hint{color:#456;font-size:14px}
 #status{font-weight:600}.err{color:#c92a2a}
+#redo{display:none}
+/* Vista de hoja completa: tras dibujar la firma, el documento se muestra
+   entero, ajustado a la pantalla sin recorte, y desde ahí el cliente
+   aplica su firma en los lugares y confirma/envía. */
+body.sheet-mode header{display:none}
+body.sheet-mode main{max-width:none;padding:8px 8px 120px}
+body.sheet-mode #docCard{background:transparent;box-shadow:none;padding:0;margin:0}
+body.sheet-mode #status{text-align:center;margin:4px 0 8px}
+body.sheet-mode .page{width:min(100%,calc((100dvh - 155px)*var(--ar,.773)));margin:0 auto 12px}
+body.sheet-mode .page canvas{height:100%}
+body.sheet-mode #signCard{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;border-radius:14px 14px 0 0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -2px 12px rgba(0,0,0,.18)}
+body.sheet-mode #signCard h2,body.sheet-mode #pad,body.sheet-mode #finishHint,body.sheet-mode #clear,body.sheet-mode #toSheet{display:none}
+body.sheet-mode #signCard .row{margin-top:6px}
+body.sheet-mode #nextHint{margin:0;font-weight:600;color:#0b7285}
+body.sheet-mode #redo{display:inline-block}
 </style></head><body>
 <header><h1 id="title">Firmar documento</h1><p id="subtitle">Revisa el documento, dibuja tu firma una vez y aplícala dando clic en cada lugar, en orden.</p></header>
 <main>
-<div class="card"><div id="status">Cargando documento…</div><div id="pages"></div></div>
+<div class="card" id="docCard"><div id="status">Cargando documento…</div><div id="pages"></div></div>
 <div class="card" id="signCard">
 <h2 style="margin-top:0">1. Dibuja tu firma</h2>
 <canvas id="pad" width="800" height="360"></canvas>
-<div class="row"><button class="sec" id="clear">Borrar</button></div>
+<div class="row"><button class="sec" id="clear">Borrar</button><button id="toSheet" disabled>Ver documento completo</button></div>
 <h2>2. Aplícala dando clic en cada lugar, en orden</h2>
 <p class="hint" id="nextHint">El lugar que sigue se resalta en naranja.</p>
-<div class="row"><button id="finish" disabled>Confirmar firma</button></div>
+<div class="row"><button class="sec" id="redo">Corregir firma</button><button id="finish" disabled>Confirmar firma</button></div>
 <p class="hint" id="finishHint">Al confirmar, el documento firmado se envía solo. No tienes que descargar ni enviar nada.</p>
 <div class="row" id="fallback" style="display:none"><button class="sec" id="share">Descargar firmado</button></div>
 </div></main>
@@ -57,6 +72,7 @@ async function load(){
   for(let p=1;p<=pdf.numPages;p++){
    const page=await pdf.getPage(p),vp=page.getViewport({scale:2});
    const wrap=document.createElement("div");wrap.className="page";
+   wrap.style.setProperty("--ar",vp.width/vp.height);wrap.style.aspectRatio=vp.width+"/"+vp.height;
    const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
    wrap.appendChild(cv);pages.appendChild(wrap);
    await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
@@ -71,12 +87,27 @@ async function load(){
  }catch(e){$("status").innerHTML='<span class="err">No se pudo abrir el documento: '+e.message+'</span>';}
 }
 const pad=$("pad"),ctx=pad.getContext("2d");ctx.lineWidth=4;ctx.lineCap="round";ctx.strokeStyle="#123";
-let drawing=false,hasSig=false,last=null;
+let drawing=false,hasSig=false,last=null,sheetTimer=null;
+// Al terminar de dibujar, el documento se abre completo, ajustado a la
+// hoja entera, y desde ahí el cliente aplica su firma y envía. La pausa
+// corta deja seguir dibujando trazos sin que la vista salte.
+function enterSheetMode(){
+ if(!hasSig||sent)return;
+ document.body.classList.add("sheet-mode");
+ window.scrollTo({top:0,behavior:"smooth"});
+ refresh();
+}
+function exitSheetMode(){
+ document.body.classList.remove("sheet-mode");
+ $("signCard").scrollIntoView({behavior:"smooth"});
+}
+$("toSheet").onclick=enterSheetMode;
+$("redo").onclick=exitSheetMode;
 function pos(e){const r=pad.getBoundingClientRect();return{x:(e.clientX-r.left)*pad.width/r.width,y:(e.clientY-r.top)*pad.height/r.height}}
-pad.addEventListener("pointerdown",e=>{drawing=true;last=pos(e);pad.setPointerCapture(e.pointerId)});
+pad.addEventListener("pointerdown",e=>{clearTimeout(sheetTimer);drawing=true;last=pos(e);pad.setPointerCapture(e.pointerId)});
 pad.addEventListener("pointermove",e=>{if(!drawing)return;const p=pos(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p;hasSig=true;refresh()});
-pad.addEventListener("pointerup",()=>drawing=false);
-$("clear").onclick=()=>{ctx.clearRect(0,0,pad.width,pad.height);hasSig=false;signedBlob=null;applied=0;document.querySelectorAll(".spot").forEach(el=>{const i=+el.dataset.i;el.classList.remove("done");el.innerHTML='<span class="badge">'+(i+1)+'</span><span>'+(cfg.spots[i].label||("Lugar "+(i+1)))+'</span>'});refresh()};
+pad.addEventListener("pointerup",()=>{drawing=false;clearTimeout(sheetTimer);sheetTimer=setTimeout(enterSheetMode,900)});
+$("clear").onclick=()=>{clearTimeout(sheetTimer);document.body.classList.remove("sheet-mode");ctx.clearRect(0,0,pad.width,pad.height);hasSig=false;signedBlob=null;applied=0;document.querySelectorAll(".spot").forEach(el=>{const i=+el.dataset.i;el.classList.remove("done");el.innerHTML='<span class="badge">'+(i+1)+'</span><span>'+(cfg.spots[i].label||("Lugar "+(i+1)))+'</span>'});refresh()};
 // Recorta el lienzo a la tinta real de la firma (con un pequeño margen).
 // Sin esto, el lienzo completo 800x360 se estiraba dentro del lugar marcado
 // y la firma quedaba diminuta/desplazada respecto a la vista previa.
@@ -100,6 +131,7 @@ function refresh(){
  document.querySelectorAll(".spot").forEach(el=>{const i=+el.dataset.i;el.classList.toggle("next",i===applied&&hasSig);});
  $("nextHint").textContent=!hasSig?"Primero dibuja tu firma arriba.":applied<cfg.spots.length?("Ahora da clic en el lugar "+(applied+1)+(cfg.spots[applied].label?" ("+cfg.spots[applied].label+")":"")+"."):"Firma aplicada en todos los lugares. Ya puedes confirmar tu firma.";
  const done=hasSig&&applied>=cfg.spots.length;$("finish").disabled=!done||sent;
+ $("toSheet").disabled=!hasSig;
 }
 function applySpot(i,el){
  if(!hasSig){$("nextHint").textContent="Primero dibuja tu firma arriba.";$("signCard").scrollIntoView({behavior:"smooth"});return}
@@ -138,7 +170,8 @@ $("finish").onclick=async()=>{
   sent=true;btn.textContent="✓ Firmado y enviado";
   $("status").textContent="✓ Documento firmado. Ya quedó enviado; no tienes que hacer nada más.";
   $("finishHint").textContent="Gracias. Puedes cerrar esta página.";
-  $("signCard").scrollIntoView({behavior:"smooth"});
+  $("nextHint").textContent="Gracias. Puedes cerrar esta página.";
+  window.scrollTo({top:0,behavior:"smooth"});
  }catch(e){
   btn.disabled=false;btn.textContent="Confirmar firma";
   $("status").innerHTML='<span class="err">No se pudo enviar el firmado automáticamente. Toca Confirmar firma otra vez; si sigue fallando, descarga el firmado y devuélvelo a quien te envió el enlace.</span>';
