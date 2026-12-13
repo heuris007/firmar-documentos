@@ -105,11 +105,22 @@ def asegurar_buzon(reg):
 
 
 def leer_requests(uuid):
-    url = f"https://webhook.site/token/{uuid}/requests?sorting=newest&per_page=50"
-    req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    data = json.loads(urllib.request.urlopen(req, timeout=30).read())
-    return data.get("data", [])
-
+    # La lectura con urllib se corta (IncompleteRead) con payloads grandes
+    # por el proxy; curl --compressed sí trae la respuesta completa.
+    ultimo = None
+    for per_page in (20, 10, 5):
+        url = f"https://webhook.site/token/{uuid}/requests?sorting=newest&per_page={per_page}"
+        try:
+            r = subprocess.run(
+                ["curl", "-s", "--fail", "--http1.1", "--compressed",
+                 "-H", "Accept: application/json", url],
+                capture_output=True, timeout=90)
+            if r.returncode != 0:
+                raise RuntimeError(f"curl {r.returncode}")
+            return json.loads(r.stdout).get("data", [])
+        except Exception as e:
+            ultimo = e
+    raise ultimo
 
 def validar(payload):
     """Devuelve el export listo para publicar o None si no es válido."""
