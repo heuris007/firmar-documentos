@@ -22,19 +22,20 @@ details{margin:0 0 12px}summary{font-size:18px;font-weight:700;color:#16283c;cur
 .doc{border:1px solid #d7e6e8;border-radius:12px;padding:12px;margin:10px 0}
 .doc b{font-size:16px}.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
 .tag.p{background:#f3ead2;color:#7a5c00}.tag.s{background:#e6f7e9;color:#2b8a3e}
-/* Marcado a pantalla completa: al cargar el PDF se abre este modo y la
-   hoja entera cabe visible en la pantalla (una hoja a la vez, ajustada
-   al alto realmente disponible entre la barra superior y la inferior),
-   sin desplazar, para seleccionar los lugares viéndola completa. */
-#markOverlay{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;background:#16283c;height:100dvh}
-#markOverlay.open{display:flex}
-.markBar{background:#16283c;color:#fff;display:flex;align-items:center;gap:8px;padding:8px 10px;flex:none}
-.markBar.top{border-bottom:3px solid #d4af37;padding-top:calc(8px + env(safe-area-inset-top))}
-.markBar.bottom{border-top:3px solid #d4af37;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
-.markBar .info{flex:1;text-align:center;font-size:14px;font-weight:600;min-width:0}
-.markBar button{padding:10px 12px;font-size:15px;flex:none}
-#markStage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;overflow:hidden}
-.page{position:relative;margin:0 auto;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.35);cursor:crosshair;display:none}
+/* Marcado abarcando TODA la pantalla: al cargar el PDF la hoja se abre
+   de borde a borde (100vw en vertical, 100dvh en horizontal), lo más
+   grande que su proporción permite sin recortarse ni deformarse. Las
+   barras flotan semitransparentes SOBRE la hoja, sin robarle espacio. */
+#markOverlay{position:fixed;inset:0;z-index:50;display:none;background:#16283c;height:100dvh;width:100vw}
+#markOverlay.open{display:block}
+#markStage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0;overflow:hidden}
+.markBar{position:absolute;left:0;right:0;z-index:2;color:#fff;display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(22,40,60,.55);pointer-events:none}
+.markBar button{pointer-events:auto}
+.markBar.top{top:0;border-bottom:2px solid rgba(212,175,55,.85);padding-top:calc(8px + env(safe-area-inset-top))}
+.markBar.bottom{bottom:0;border-top:2px solid rgba(212,175,55,.85);padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+.markBar .info{flex:1;text-align:center;font-size:14px;font-weight:600;min-width:0;text-shadow:0 1px 3px rgba(0,0,0,.7);pointer-events:auto;padding:8px 4px}
+.markBar button{padding:8px 12px;font-size:15px;flex:none}
+.page{position:relative;margin:0;background:#fff;cursor:crosshair;display:none;flex:none}
 .page.active{display:block}
 .page canvas{display:block;width:100%;height:100%}
 #editPages{display:none}
@@ -180,15 +181,16 @@ async function renderEditPages(){
  drawSpots();
  openMark(0);
 }
-// Ajusta la hoja activa para que quepa ENTERA en el escenario visible
-// (alto real entre barras, con 100dvh del overlay), centrada, sin scroll.
+// La hoja abarca TODA la pantalla: en vertical manda el ancho (100vw,
+// de borde a borde) y en horizontal manda el alto (100dvh), siempre con
+// su proporción, sin recortarse ni deformarse. Las barras flotan encima.
 function fitMarkPage(){
  const stage=$("markStage"),wrap=stage.querySelector('.page[data-page="'+markPage+'"]');
  if(!wrap)return;
  document.querySelectorAll("#markStage .page").forEach(el=>el.classList.toggle("active",el===wrap));
  const ar=parseFloat(wrap.dataset.ar)||0.773;
- const availW=stage.clientWidth-16,availH=stage.clientHeight-16;
- const w=Math.max(50,Math.min(availW,availH*ar)),h=w/ar;
+ const availW=stage.clientWidth,availH=stage.clientHeight;
+ const w=Math.min(availW,availH*ar),h=w/ar;
  wrap.style.width=w+"px";wrap.style.height=h+"px";
  $("markInfo").textContent="Hoja "+(markPage+1)+" de "+editPages+" · Lugares: "+editSpots.length;
  $("markPrev").disabled=markPage<=0;
@@ -214,6 +216,7 @@ $("markUndo").onclick=()=>{editSpots.pop();drawSpots();fitMarkPage();};
 $("markClear").onclick=()=>{editSpots=[];drawSpots();fitMarkPage();};
 window.addEventListener("resize",()=>{if($("markOverlay").classList.contains("open"))fitMarkPage();});
 window.addEventListener("orientationchange",()=>setTimeout(fitMarkPage,150));
+if(window.visualViewport)visualViewport.addEventListener("resize",()=>{if($("markOverlay").classList.contains("open"))fitMarkPage();});
 function drawSpots(){
  document.querySelectorAll("#markStage .spot").forEach(el=>el.remove());
  editSpots.forEach((s,i)=>{
