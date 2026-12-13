@@ -57,14 +57,28 @@ const SAMPLE={title:"Muestra - Factura Puente QB (prueba de firma)",signerName:"
 let cfg=null,pdfBytes=null,applied=0,signedBlob=null,sent=false;
 const $=id=>document.getElementById(id);
 function token(){const m=location.hash.match(/#\/firmar\/([A-Za-z0-9_-]+)/);return m?m[1]:null}
+// Ruta rápida: el documento se lee de la API de GitHub, que refleja el
+// push al instante, sin esperar la propagación de GitHub Pages (~40 s).
+// Si la API falla (límite de consultas, red), se cae a la copia de Pages.
+const API="https://api.github.com/repos/heuris007/firmar-documentos/contents/";
+async function fetchDoc(t,ext){
+ try{
+  const r=await fetch(API+"docs/"+t+"."+ext,{cache:"no-store",headers:{Accept:"application/vnd.github.raw+json"}});
+  if(r.ok)return r;
+ }catch(e){}
+ const r=await fetch("docs/"+t+"."+ext,{cache:"no-store"});
+ if(!r.ok)throw new Error(ext==="json"?"Documento no encontrado":"No se pudo cargar el PDF");
+ return r;
+}
 async function load(){
  try{
   const t=token();
-  if(t){const r=await fetch("docs/"+t+".json",{cache:"no-store"});if(!r.ok)throw new Error("Documento no encontrado");cfg=await r.json();}
+  if(t){const r=await fetchDoc(t,"json");cfg=await r.json();}
   else cfg=SAMPLE;
   $("title").textContent=cfg.title||"Firmar documento";
   if(cfg.signerName)$("subtitle").textContent="Hola "+cfg.signerName+". Revisa el documento, dibuja tu firma una vez y aplícala dando clic en cada lugar, en orden.";
-  const pr=await fetch(cfg.pdf,{cache:"no-store"});if(!pr.ok)throw new Error("No se pudo cargar el PDF");
+  const pr=t?await fetchDoc(t,"pdf"):await fetch(cfg.pdf,{cache:"no-store"});
+  if(!pr.ok)throw new Error("No se pudo cargar el PDF");
   pdfBytes=await pr.arrayBuffer();
   pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   const pdf=await pdfjsLib.getDocument({data:pdfBytes.slice(0)}).promise;
