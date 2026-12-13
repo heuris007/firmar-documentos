@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tu panel — Firma de Documentos</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#eef6f7;color:#123}
+header{background:#0b7285;color:#fff;padding:14px 16px}header h1{font-size:20px;margin:0}header p{margin:4px 0 0;opacity:.92;font-size:14px}
+main{max-width:720px;margin:0 auto;padding:14px}
+.card{background:#fff;border-radius:14px;padding:16px;margin:0 0 14px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+button{background:#0b7285;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:600;cursor:pointer}
+button.sec{background:#e6f7f9;color:#0b7285}
+input{width:100%;font-size:22px;letter-spacing:8px;text-align:center;padding:12px;border:2px solid #bcd;border-radius:10px;margin:10px 0}
+.err{color:#c92a2a;font-weight:600}.hint{color:#456;font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+details{margin:0 0 12px}summary{font-size:18px;font-weight:700;cursor:pointer;padding:6px 0}
+.doc{border:1px solid #d7e6e8;border-radius:12px;padding:12px;margin:10px 0}
+.doc b{font-size:16px}.tag{display:inline-block;background:#fff4e5;color:#b35c00;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
+a.btn{display:inline-block;background:#0b7285;color:#fff;text-decoration:none;border-radius:10px;padding:10px 14px;font-weight:600;margin-top:8px}
+#panel{display:none}
+</style></head><body>
+<header><h1>Tu panel</h1><p>Firma de Documentos · muestra pública</p></header>
+<main>
+<section class="card" id="lock">
+  <h2>Introduce tu código</h2>
+  <p class="hint">Para acceder a tu panel debes introducir el código.</p>
+  <input id="code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Código de acceso">
+  <p class="err" id="err"></p>
+  <button id="enter" style="width:100%">Entrar</button>
+</section>
+<section id="panel">
+  <div class="card">
+    <button id="newdoc" style="width:100%">＋ Nuevo documento</button>
+    <p class="hint" id="newhint"></p>
+    <div class="row"><button class="sec" id="block">Bloquear panel</button></div>
+  </div>
+  <div class="card">
+    <details open>
+      <summary>Pendientes (1)</summary>
+      <div class="doc">
+        <b>Documento de muestra</b><span class="tag">Pendiente</span>
+        <p class="hint">Para: Cliente de Prueba</p>
+        <a class="btn" href="./#/firmar/9be495e97b1000796db405b71af05a006a7f">Abrir enlace del cliente</a>
+      </div>
+    </details>
+    <details>
+      <summary>Tus documentos (0)</summary>
+      <p class="hint">Aquí aparecerán los documentos firmados.</p>
+    </details>
+  </div>
+  <p class="hint">Panel de muestra publicado en GitHub. Los documentos reales se guardan en tu panel de Muse.</p>
+</section>
+</main>
+<script>
+var lock=document.getElementById('lock'),panel=document.getElementById('panel'),
+code=document.getElementById('code'),err=document.getElementById('err');
+function enter(){
+  if(code.value.trim()==='2407'){lock.style.display='none';panel.style.display='block';err.textContent='';}
+  else{err.textContent='Código incorrecto';code.value='';code.focus();}
+}
+document.getElementById('enter').onclick=enter;
+code.addEventListener('keydown',function(e){if(e.key==='Enter')enter();});
+document.getElementById('block').onclick=function(){panel.style.display='none';lock.style.display='block';code.value='';code.focus();};
+document.getElementById('newdoc').onclick=function(){
+  document.getElementById('newhint').textContent='En esta muestra pública el documento ya está creado: «Documento de muestra». Los documentos nuevos se crean en tu panel de Muse.';
+};
+code.focus();
+</script></body></html>
