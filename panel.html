@@ -22,12 +22,23 @@ details{margin:0 0 12px}summary{font-size:18px;font-weight:700;color:#16283c;cur
 .doc{border:1px solid #d7e6e8;border-radius:12px;padding:12px;margin:10px 0}
 .doc b{font-size:16px}.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
 .tag.p{background:#f3ead2;color:#7a5c00}.tag.s{background:#e6f7e9;color:#2b8a3e}
-/* Hoja completa: cada página se ajusta entera a la pantalla (sin recorte)
-   para seleccionar los lugares de firma viéndola completa. */
-.page{position:relative;margin:0 auto 12px;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.18);cursor:crosshair;
- width:min(100%,calc((100dvh - 360px)*var(--ar,.773)))}
+/* Marcado a pantalla completa: al cargar el PDF se abre este modo y la
+   hoja entera cabe visible en la pantalla (una hoja a la vez, ajustada
+   al alto realmente disponible entre la barra superior y la inferior),
+   sin desplazar, para seleccionar los lugares viéndola completa. */
+#markOverlay{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;background:#16283c;height:100dvh}
+#markOverlay.open{display:flex}
+.markBar{background:#16283c;color:#fff;display:flex;align-items:center;gap:8px;padding:8px 10px;flex:none}
+.markBar.top{border-bottom:3px solid #d4af37;padding-top:calc(8px + env(safe-area-inset-top))}
+.markBar.bottom{border-top:3px solid #d4af37;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+.markBar .info{flex:1;text-align:center;font-size:14px;font-weight:600;min-width:0}
+.markBar button{padding:10px 12px;font-size:15px;flex:none}
+#markStage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;overflow:hidden}
+.page{position:relative;margin:0 auto;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.35);cursor:crosshair;display:none}
+.page.active{display:block}
 .page canvas{display:block;width:100%;height:100%}
-#editBar{position:sticky;bottom:0;background:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom));z-index:5;border-top:1px solid #d7e6e8}
+#editPages{display:none}
+#editBar{background:#fff;padding:10px 0;z-index:5;border-top:1px solid #d7e6e8}
 .spot{position:absolute;border:2px dashed #c9a227;background:rgba(212,175,55,.18);border-radius:6px;display:flex;align-items:center;justify-content:center;color:#7a5c00;font-weight:700;font-size:13px}
 .spot .badge{position:absolute;top:2px;left:4px;background:#16283c;color:#d4af37;border-radius:999px;padding:1px 7px;font-size:12px}
 #panel,#editor{display:none}
@@ -57,7 +68,8 @@ textarea{width:100%;height:70px;border:2px solid #c9a227;border-radius:10px;padd
     <label>Nombre del cliente</label><input type="text" id="fSigner" placeholder="Ej.: Juan Pérez">
     <label>Documento PDF</label>
     <div class="row"><input type="file" id="fPdf" accept="application/pdf,.pdf"></div>
-    <p class="hint" id="editHint">Sube el PDF: cada hoja se muestra completa en la pantalla. Tócala en cada lugar donde el cliente debe firmar, en orden.</p>
+    <p class="hint" id="editHint">Sube el PDF: la hoja se abre completa en la pantalla. Tócala en cada lugar donde el cliente debe firmar, en orden.</p>
+    <div class="row"><button class="sec" id="openMark" style="display:none">Ver hoja completa y marcar lugares</button></div>
     <div id="editPages"></div>
     <div id="editBar">
       <p class="hint" id="spotCount" style="margin:0 0 8px"></p>
@@ -86,6 +98,20 @@ textarea{width:100%;height:70px;border:2px solid #c9a227;border-radius:10px;padd
   </div>
 </section>
 </main>
+<div id="markOverlay" role="dialog" aria-label="Marcar lugares de firma">
+  <div class="markBar top">
+    <button class="sec" id="markExit">✕ Salir</button>
+    <div class="info" id="markInfo">Hoja completa</div>
+    <button class="sec" id="markClear">Borrar todos</button>
+  </div>
+  <div id="markStage"></div>
+  <div class="markBar bottom">
+    <button class="sec" id="markPrev">◀ Hoja</button>
+    <button class="sec" id="markUndo">Borrar último</button>
+    <button class="sec" id="markNext">Hoja ▶</button>
+    <button id="markDone">Listo ✓</button>
+  </div>
+</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -119,7 +145,7 @@ $("enter").onclick=enter;
 $("code").addEventListener("keydown",e=>{if(e.key==="Enter")enter();});
 $("block").onclick=()=>{$("panel").style.display="none";$("lock").style.display="block";$("code").value="";$("code").focus();};
 // ---------- Editor ----------
-let editPdfBytes=null,editSpots=[];
+let editPdfBytes=null,editSpots=[],editPages=0,markPage=0;
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 $("newdoc").onclick=()=>{$("editor").style.display="block";$("editor").scrollIntoView({behavior:"smooth"});};
 $("cancelDoc").onclick=()=>{$("editor").style.display="none";};
@@ -132,11 +158,12 @@ $("fPdf").onchange=async()=>{
 };
 async function renderEditPages(){
  const pdf=await pdfjsLib.getDocument({data:editPdfBytes.slice(0)}).promise;
- const box=$("editPages");box.innerHTML="";
+ editPages=pdf.numPages;
+ const box=$("markStage");box.innerHTML="";
  for(let p=1;p<=pdf.numPages;p++){
   const page=await pdf.getPage(p),vp=page.getViewport({scale:2});
   const wrap=document.createElement("div");wrap.className="page";wrap.dataset.page=p-1;
-  wrap.style.setProperty("--ar",vp.width/vp.height);wrap.style.aspectRatio=vp.width+"/"+vp.height;
+  wrap.dataset.ar=vp.width/vp.height;
   const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
   wrap.appendChild(cv);box.appendChild(wrap);
   await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
@@ -149,20 +176,55 @@ async function renderEditPages(){
    drawSpots();
   };
  }
+ $("openMark").style.display="inline-block";
  drawSpots();
- const first=box.querySelector('.page');
- if(first)window.scrollTo({top:first.getBoundingClientRect().top+window.scrollY-8});
+ openMark(0);
 }
+// Ajusta la hoja activa para que quepa ENTERA en el escenario visible
+// (alto real entre barras, con 100dvh del overlay), centrada, sin scroll.
+function fitMarkPage(){
+ const stage=$("markStage"),wrap=stage.querySelector('.page[data-page="'+markPage+'"]');
+ if(!wrap)return;
+ document.querySelectorAll("#markStage .page").forEach(el=>el.classList.toggle("active",el===wrap));
+ const ar=parseFloat(wrap.dataset.ar)||0.773;
+ const availW=stage.clientWidth-16,availH=stage.clientHeight-16;
+ const w=Math.max(50,Math.min(availW,availH*ar)),h=w/ar;
+ wrap.style.width=w+"px";wrap.style.height=h+"px";
+ $("markInfo").textContent="Hoja "+(markPage+1)+" de "+editPages+" · Lugares: "+editSpots.length;
+ $("markPrev").disabled=markPage<=0;
+ $("markNext").disabled=markPage>=editPages-1;
+}
+function openMark(p){
+ markPage=Math.min(Math.max(p||0,0),Math.max(editPages-1,0));
+ $("markOverlay").classList.add("open");
+ document.body.style.overflow="hidden";
+ requestAnimationFrame(fitMarkPage);
+}
+function closeMark(){
+ $("markOverlay").classList.remove("open");
+ document.body.style.overflow="";
+ drawSpots();
+}
+$("openMark").onclick=()=>openMark(markPage);
+$("markExit").onclick=closeMark;
+$("markDone").onclick=closeMark;
+$("markPrev").onclick=()=>{if(markPage>0){markPage--;fitMarkPage();}};
+$("markNext").onclick=()=>{if(markPage<editPages-1){markPage++;fitMarkPage();}};
+$("markUndo").onclick=()=>{editSpots.pop();drawSpots();fitMarkPage();};
+$("markClear").onclick=()=>{editSpots=[];drawSpots();fitMarkPage();};
+window.addEventListener("resize",()=>{if($("markOverlay").classList.contains("open"))fitMarkPage();});
+window.addEventListener("orientationchange",()=>setTimeout(fitMarkPage,150));
 function drawSpots(){
- document.querySelectorAll("#editPages .spot").forEach(el=>el.remove());
+ document.querySelectorAll("#markStage .spot").forEach(el=>el.remove());
  editSpots.forEach((s,i)=>{
-  const wrap=document.querySelector('#editPages .page[data-page="'+s.page+'"]');if(!wrap)return;
+  const wrap=document.querySelector('#markStage .page[data-page="'+s.page+'"]');if(!wrap)return;
   const el=document.createElement("div");el.className="spot";
   el.style.left=(s.x*100)+"%";el.style.top=(s.y*100)+"%";el.style.width=(s.w*100)+"%";el.style.height=(s.h*100)+"%";
   el.innerHTML='<span class="badge">'+(i+1)+'</span><span>Firma '+(i+1)+'</span>';
   wrap.appendChild(el);
  });
  if(editPdfBytes)$("spotCount").textContent="Hoja completa en pantalla. Tócala para marcar lugares en orden. Lugares marcados: "+editSpots.length+".";
+ if($("markOverlay").classList.contains("open"))fitMarkPage();
 }
 $("undoSpot").onclick=()=>{editSpots.pop();drawSpots();};
 $("clearSpots").onclick=()=>{editSpots=[];drawSpots();};
@@ -241,7 +303,7 @@ $("saveDoc").onclick=async()=>{
  try{await sendToInbox(doc);}
  catch(e){$("editErr").textContent="Se guardó, pero no se pudo enviar a activar el enlace. Toca «Enlace del cliente» para reintentarlo.";}
  $("editor").style.display="none";
- $("fTitle").value="";$("fSigner").value="";$("fPdf").value="";editPdfBytes=null;editSpots=[];$("editPages").innerHTML="";
+ $("fTitle").value="";$("fSigner").value="";$("fPdf").value="";editPdfBytes=null;editSpots=[];editPages=0;$("markStage").innerHTML="";$("openMark").style.display="none";closeMark();
  await render();await showLink(doc);
 };
 // ---------- Lista ----------
