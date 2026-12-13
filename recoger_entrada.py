@@ -288,8 +288,8 @@ def _alias_perfil(pid, name, destino):
     import unicodedata
     limpio = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
     palabras = [w for w in re.split(r"[^a-z0-9]+", limpio)
-                if w and w not in ("corp", "srl", "inc", "llc", "service", "services", "the")]
-    base = "-".join(palabras[:2])[:24].strip("-") or pid[:12]
+                if w and w not in ("corp", "srl", "inc", "llc", "the")]
+    base = "-".join(palabras[:3])[:30].strip("-") or pid[:12]
     alias, n = base, 2
     while alias in RESERVADOS or (
             (REPO / alias / "index.html").exists()
