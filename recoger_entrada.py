@@ -22,6 +22,17 @@ Este script, corrido por el vigilante de cada minuto:
 
 Registro local (nunca se publica): buzon-entrada.json
   {uuid, expiresAt, seenRequests[], panelTokens{token:{title,signedAt}}}
+
+Cobro por documento firmado (decisión de Heuris: US$1 por documento):
+  Cada documento firmado de un perfil cuenta una sola vez (por token;
+  firmar de nuevo el mismo documento no duplica). El vigilante publica
+  perfiles/<id>.cobros.json {pendingCount, pendingAmountUsd, pending[],
+  history[]} reconstruido desde panelTokens firmados con perfil menos
+  los tokens ya cobrados del historial, así que es idempotente. El panel
+  principal marca cobrado con un payload type=panel-cobro por el buzón
+  de entrada y el vigilante mueve esos tokens al historial. Solo el
+  administrador ve cobros; el panel del perfil no muestra precios.
+  Firmados sin perfil registrado (anteriores) no se cuentan a nadie.
 """
 import base64, hashlib, json, re, subprocess, sys, urllib.request
 from datetime import datetime, timedelta, timezone
@@ -32,6 +43,7 @@ REGISTRO = REPO / "buzon-entrada.json"
 MAX_PDF = 5 * 1024 * 1024
 MAX_NUEVOS = 5
 TOKEN_RE = re.compile(r"^[a-f0-9]{32}$")
+PRECIO_USD = 1  # US$1 por documento firmado, decisión de Heuris
 
 
 def run(*args):
@@ -135,6 +147,122 @@ def validar(payload):
             "_pdf_sha": hashlib.sha256(pdf).hexdigest()}
 
 
+def _commit_push(archivos, mensaje):
+    run("git", "add", "-A", *archivos)
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=REPO).returncode:
+        run("git", "-c", "user.name=Heuris", "-c", "user.email=heuristorres@gmail.com",
+            "commit", "-m", mensaje)
+        run("git", "push")
+        return True
+    return False
+
+
+def _leer_cobros(pid):
+    f = REPO / "perfiles" / f"{pid}.cobros.json"
+    if f.exists():
+        try:
+            d = json.loads(f.read_text())
+            if isinstance(d, dict):
+                d.setdefault("history", [])
+                return d
+        except Exception:
+            pass
+    return {"id": pid, "history": []}
+
+
+def _firmados_de_perfil(reg, pid):
+    """Documentos firmados con ese perfil, uno por token, por fecha."""
+    items = []
+    for token, info in reg.get("panelTokens", {}).items():
+        if info.get("profile") == pid and info.get("signedAt"):
+            items.append({"token": token, "title": info.get("title", token),
+                          "signedBy": info.get("signedBy") or info.get("signerName", ""),
+                          "signedAt": info["signedAt"]})
+    return sorted(items, key=lambda i: i["signedAt"])
+
+
+def sincronizar_cobros(reg, solo=None):
+    """Publica perfiles/<id>.cobros.json al día para cada perfil.
+
+    Pendiente = firmados del perfil cuyo token no está en el historial
+    de cobros. Reconstruir desde panelTokens hace el conteo idempotente:
+    recoger/firmar de nuevo el mismo documento nunca duplica.
+    """
+    perfiles_dir = REPO / "perfiles"
+    if not perfiles_dir.exists():
+        return []
+    cambiados = []
+    for f in sorted(perfiles_dir.glob("*.json")):
+        if f.name.endswith(".cobros.json"):
+            continue
+        pid = f.stem
+        if solo and pid != solo:
+            continue
+        actual = _leer_cobros(pid)
+        cobrados = {i.get("token") for h in actual.get("history", [])
+                    for i in h.get("items", [])}
+        pendientes = [i for i in _firmados_de_perfil(reg, pid)
+                      if i["token"] not in cobrados]
+        resumen = {"id": pid, "priceUsd": PRECIO_USD,
+                   "pendingCount": len(pendientes),
+                   "pendingAmountUsd": len(pendientes) * PRECIO_USD,
+                   "pending": pendientes,
+                   "history": actual.get("history", [])}
+        destino = perfiles_dir / f"{pid}.cobros.json"
+        texto = json.dumps(resumen, ensure_ascii=False, indent=1)
+        if not destino.exists() or destino.read_text() != texto:
+            destino.write_text(texto)
+            cambiados.append(f"perfiles/{pid}.cobros.json")
+            print("COBROS", pid, "firmados pendientes", len(pendientes),
+                  "US$", resumen["pendingAmountUsd"])
+    if cambiados:
+        _commit_push(cambiados, "Cobros por documento firmado")
+    return cambiados
+
+
+def procesar_cobro(payload, reg):
+    """«Marcar como cobrado» del panel principal: mueve al historial los
+    tokens que el administrador vio pendientes (o todos los pendientes
+    si no vienen tokens). Repetirlo no duplica: ya cobrados no cuentan."""
+    if payload.get("adminCode") != "2407":
+        print("cobro ignorado: sin código de administrador")
+        return False
+    pid = str(payload.get("id", "")).strip()
+    if not re.match(r"^[a-z0-9][a-z0-9-]{2,40}$", pid):
+        return False
+    if not (REPO / "perfiles" / f"{pid}.json").exists():
+        print("cobro ignorado: perfil no existe", pid)
+        return False
+    actual = _leer_cobros(pid)
+    cobrados = {i.get("token") for h in actual.get("history", [])
+                for i in h.get("items", [])}
+    pendientes = [i for i in _firmados_de_perfil(reg, pid)
+                  if i["token"] not in cobrados]
+    pedidos = payload.get("tokens")
+    if isinstance(pedidos, list) and pedidos:
+        pedidos = {t for t in pedidos if isinstance(t, str)}
+        pendientes = [i for i in pendientes if i["token"] in pedidos]
+    if not pendientes:
+        print("cobro sin pendientes", pid)
+        sincronizar_cobros(reg, solo=pid)
+        return True
+    actual.setdefault("history", []).append({
+        "chargedAt": datetime.now(timezone.utc).isoformat(),
+        "count": len(pendientes),
+        "amountUsd": len(pendientes) * PRECIO_USD,
+        "items": pendientes})
+    destino = REPO / "perfiles" / f"{pid}.cobros.json"
+    destino.write_text(json.dumps(
+        {"id": pid, "priceUsd": PRECIO_USD, "pendingCount": 0,
+         "pendingAmountUsd": 0, "pending": [], "history": actual["history"]},
+        ensure_ascii=False, indent=1))
+    _commit_push([f"perfiles/{pid}.cobros.json"], f"Cobrado {pid}")
+    print("COBRADO", pid, len(pendientes), "documentos US$",
+          len(pendientes) * PRECIO_USD)
+    sincronizar_cobros(reg, solo=pid)
+    return True
+
+
 def procesar_perfil(payload):
     """Crea/actualiza/elimina un perfil publicado en perfiles/<id>.json.
 
@@ -156,9 +284,11 @@ def procesar_perfil(payload):
         return False
     destino = REPO / "perfiles" / f"{pid}.json"
     if action == "delete":
-        if destino.exists():
-            destino.unlink()
-            run("git", "add", "-A", f"perfiles/{pid}.json")
+        cobros = REPO / "perfiles" / f"{pid}.cobros.json"
+        if destino.exists() or cobros.exists():
+            destino.unlink(missing_ok=True)
+            cobros.unlink(missing_ok=True)
+            run("git", "add", "-A", f"perfiles/{pid}.json", f"perfiles/{pid}.cobros.json")
             if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=REPO).returncode:
                 run("git", "-c", "user.name=Heuris", "-c", "user.email=heuristorres@gmail.com",
                     "commit", "-m", f"Eliminar perfil {pid}")
@@ -194,6 +324,9 @@ def publicar_nuevos(reg):
             payload = json.loads(r.get("content") or "")
         except Exception:
             continue
+        if isinstance(payload, dict) and payload.get("type") == "panel-cobro":
+            procesar_cobro(payload, reg)
+            continue
         if isinstance(payload, dict) and payload.get("type") == "panel-profile":
             if procesar_perfil(payload):
                 publicados.append((f"Perfil {payload.get('name','')}",
@@ -224,15 +357,17 @@ def publicar_nuevos(reg):
     return publicados
 
 
-def publicar_marca_firmado(token, signer, signed_at, pdf):
+def publicar_marca_firmado(token, signer, signed_at, pdf, profile=""):
     """Publica marca + PDF firmado para que el panel se entere solo.
 
-    Sin teléfono/correo/código: solo token, quién firmó y cuándo, igual
-    que el documento ya publicado en docs/<token>.json.
+    Sin teléfono/correo/código: solo token, quién firmó, cuándo y a qué
+    perfil pertenece el documento (para el cobro por firmado), igual que
+    el documento ya publicado en docs/<token>.json.
     """
     docs = REPO / "docs"
     docs.mkdir(exist_ok=True)
     marca = {"token": token, "signerName": signer, "signedAt": signed_at,
+             "profile": profile or "",
              "signedPdf": f"docs/{token}-firmado.pdf"}
     (docs / f"{token}.firmado.json").write_text(
         json.dumps(marca, ensure_ascii=False))
@@ -277,7 +412,7 @@ def recoger_firmados(reg):
                     info["signedBy"] = signer
                     publicar_marca_firmado(token, signer,
                                            info.get("signedAt") or datetime.now(timezone.utc).isoformat(),
-                                           local.read_bytes())
+                                           local.read_bytes(), info.get("profile", ""))
                     nuevos.append((info.get("title", token), signer, token))
                 break
             try:
@@ -292,7 +427,7 @@ def recoger_firmados(reg):
             info["signedRequest"] = marca
             info["signedAt"] = datetime.now(timezone.utc).isoformat()
             info["signedBy"] = payload.get("signerName", "") or info.get("signerName", "")
-            publicar_marca_firmado(token, info["signedBy"], info["signedAt"], pdf)
+            publicar_marca_firmado(token, info["signedBy"], info["signedAt"], pdf, info.get("profile", ""))
             nuevos.append((info.get("title", token), payload.get("signerName", ""), token))
             print("FIRMADO recogido", info.get("title"), "por", payload.get("signerName"))
             break
@@ -305,11 +440,33 @@ def recoger_firmados(reg):
                 publicar_marca_firmado(
                     token,
                     info.get("signedBy") or info.get("signerName", ""),
-                    info["signedAt"], local.read_bytes())
+                    info["signedAt"], local.read_bytes(), info.get("profile", ""))
                 nuevos.append((info.get("title", token),
                                info.get("signedBy") or info.get("signerName", ""), token))
                 print("MARCA retroactiva", info.get("title"), token)
     return nuevos
+
+
+def completar_marcas_perfil(reg):
+    """Retroactivo: marcas de firmado publicadas antes del cobro no traen
+    perfil; si el registro local lo conoce, se añade a la marca."""
+    cambiados = []
+    for token, info in reg.get("panelTokens", {}).items():
+        perfil = info.get("profile", "")
+        marca_path = REPO / "docs" / f"{token}.firmado.json"
+        if not perfil or not marca_path.exists():
+            continue
+        try:
+            marca = json.loads(marca_path.read_text())
+        except Exception:
+            continue
+        if marca.get("profile") != perfil:
+            marca["profile"] = perfil
+            marca_path.write_text(json.dumps(marca, ensure_ascii=False))
+            cambiados.append(f"docs/{token}.firmado.json")
+    if cambiados:
+        _commit_push(cambiados, "Perfil en marca de firmado")
+    return cambiados
 
 
 if __name__ == "__main__":
@@ -319,6 +476,8 @@ if __name__ == "__main__":
         raise SystemExit(0)
     publicados = publicar_nuevos(reg)
     firmados = recoger_firmados(reg)
+    completar_marcas_perfil(reg)
+    sincronizar_cobros(reg)
     guardar(reg)
     print(json.dumps({"publicados": publicados, "firmados": firmados,
                       "buzonVence": reg["expiresAt"]}, ensure_ascii=False))
