@@ -31,15 +31,15 @@ button.sec{background:#e6f7f9;color:#0b7285}button:disabled{opacity:.45;cursor:n
 <div class="row"><button class="sec" id="clear">Borrar</button></div>
 <h2>2. Aplícala dando clic en cada lugar, en orden</h2>
 <p class="hint" id="nextHint">El lugar que sigue se resalta en naranja.</p>
-<div class="row"><button id="finish" disabled>Terminar y descargar firmado</button>
-<button class="sec" id="share" disabled>Compartir firmado</button></div>
-<p class="hint">Al terminar, devuelve el PDF firmado a quien te envió el enlace.</p>
+<div class="row"><button id="finish" disabled>Confirmar firma</button></div>
+<p class="hint" id="finishHint">Al confirmar, el documento firmado se envía solo. No tienes que descargar ni enviar nada.</p>
+<div class="row" id="fallback" style="display:none"><button class="sec" id="share">Descargar firmado</button></div>
 </div></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script>
 const SAMPLE={title:"Muestra - Factura Puente QB (prueba de firma)",signerName:"Cliente de ejemplo",pdf:"docs/6106dcc90c5e8c65594c9d5aea0764d8bbe2.pdf",spots:[{page:0,x:0.1158,y:0.849,w:0.2918,h:0.0455,label:"Recibido por"},{page:0,x:0.5929,y:0.849,w:0.2918,h:0.0455,label:"Entregado por"}]};
-let cfg=null,pdfBytes=null,applied=0,signedBlob=null;
+let cfg=null,pdfBytes=null,applied=0,signedBlob=null,sent=false;
 const $=id=>document.getElementById(id);
 function token(){const m=location.hash.match(/#\/firmar\/([A-Za-z0-9_-]+)/);return m?m[1]:null}
 async function load(){
@@ -80,8 +80,8 @@ $("clear").onclick=()=>{ctx.clearRect(0,0,pad.width,pad.height);hasSig=false;ref
 function refresh(){
  if(!cfg)return;
  document.querySelectorAll(".spot").forEach(el=>{const i=+el.dataset.i;el.classList.toggle("next",i===applied&&hasSig);});
- $("nextHint").textContent=!hasSig?"Primero dibuja tu firma arriba.":applied<cfg.spots.length?("Ahora da clic en el lugar "+(applied+1)+(cfg.spots[applied].label?" ("+cfg.spots[applied].label+")":"")+"."):"Firma aplicada en todos los lugares. Ya puedes terminar.";
- const done=hasSig&&applied>=cfg.spots.length;$("finish").disabled=!done;$("share").disabled=!done;
+ $("nextHint").textContent=!hasSig?"Primero dibuja tu firma arriba.":applied<cfg.spots.length?("Ahora da clic en el lugar "+(applied+1)+(cfg.spots[applied].label?" ("+cfg.spots[applied].label+")":"")+"."):"Firma aplicada en todos los lugares. Ya puedes confirmar tu firma.";
+ const done=hasSig&&applied>=cfg.spots.length;$("finish").disabled=!done||sent;
 }
 function applySpot(i,el){
  if(!hasSig){$("nextHint").textContent="Primero dibuja tu firma arriba.";$("signCard").scrollIntoView({behavior:"smooth"});return}
@@ -98,9 +98,25 @@ async function makeSigned(){
  const bytes=await doc.save();return new Blob([bytes],{type:"application/pdf"});
 }
 function fname(){return ((cfg.title||"documento")+" - firmado.pdf").replace(/[\\/:*?"<>|]/g,"")}
-$("finish").onclick=async()=>{signedBlob=await makeSigned();const a=document.createElement("a");a.href=URL.createObjectURL(signedBlob);a.download=fname();a.click();$("status").textContent="PDF firmado descargado. Devuélvelo a quien te envió el enlace."};
-$("share").onclick=async()=>{signedBlob=signedBlob||await makeSigned();const f=new File([signedBlob],fname(),{type:"application/pdf"});
- if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:cfg.title});}
- else{const a=document.createElement("a");a.href=URL.createObjectURL(signedBlob);a.download=fname();a.click();}};
+function blobToBase64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(blob)})}
+$("finish").onclick=async()=>{
+ const btn=$("finish");btn.disabled=true;btn.textContent="Enviando…";
+ try{
+  signedBlob=await makeSigned();
+  if(!cfg.receiveUrl)throw new Error("sin buzón de recepción");
+  const body=JSON.stringify({token:token(),signerName:cfg.signerName||"Cliente",appliedSpotCount:applied,signedPdfBase64:await blobToBase64(signedBlob)});
+  const r=await fetch(cfg.receiveUrl,{method:"POST",headers:{"Content-Type":"application/json"},body});
+  if(!r.ok)throw new Error("envío rechazado ("+r.status+")");
+  sent=true;btn.textContent="✓ Firmado y enviado";
+  $("status").textContent="✓ Documento firmado. Ya quedó enviado; no tienes que hacer nada más.";
+  $("finishHint").textContent="Gracias. Puedes cerrar esta página.";
+  $("signCard").scrollIntoView({behavior:"smooth"});
+ }catch(e){
+  btn.disabled=false;btn.textContent="Confirmar firma";
+  $("status").innerHTML='<span class="err">No se pudo enviar el firmado automáticamente. Toca Confirmar firma otra vez; si sigue fallando, descarga el firmado y devuélvelo a quien te envió el enlace.</span>';
+  $("fallback").style.display="flex";
+ }
+};
+$("share").onclick=async()=>{signedBlob=signedBlob||await makeSigned();const a=document.createElement("a");a.href=URL.createObjectURL(signedBlob);a.download=fname();a.click();};
 load();
 </script></body></html>
