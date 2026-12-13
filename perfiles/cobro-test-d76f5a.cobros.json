@@ -1,15 +1,22 @@
 {
  "id": "cobro-test-d76f5a",
  "priceUsd": 1,
- "pendingCount": 1,
- "pendingAmountUsd": 1,
- "pending": [
+ "pendingCount": 0,
+ "pendingAmountUsd": 0,
+ "pending": [],
+ "history": [
   {
-   "token": "7ea9cbfc558245d058f48d3080975ce3",
-   "title": "PRUEBA cobro doc",
-   "signedBy": "Cliente Ficticio",
-   "signedAt": "2026-12-13T11:36:39.505476+00:00"
+   "chargedAt": "2026-12-13T11:36:46.884168+00:00",
+   "count": 1,
+   "amountUsd": 1,
+   "items": [
+    {
+     "token": "7ea9cbfc558245d058f48d3080975ce3",
+     "title": "PRUEBA cobro doc",
+     "signedBy": "Cliente Ficticio",
+     "signedAt": "2026-12-13T11:36:39.505476+00:00"
+    }
+   ]
   }
- ],
- "history": []
+ ]
 }
