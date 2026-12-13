@@ -5,63 +5,239 @@
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#eef6f7;color:#123}
 header{background:#0b7285;color:#fff;padding:14px 16px}header h1{font-size:20px;margin:0}header p{margin:4px 0 0;opacity:.92;font-size:14px}
-main{max-width:720px;margin:0 auto;padding:14px}
+main{max-width:860px;margin:0 auto;padding:14px}
 .card{background:#fff;border-radius:14px;padding:16px;margin:0 0 14px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
 button{background:#0b7285;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:600;cursor:pointer}
-button.sec{background:#e6f7f9;color:#0b7285}
-input{width:100%;font-size:22px;letter-spacing:8px;text-align:center;padding:12px;border:2px solid #bcd;border-radius:10px;margin:10px 0}
-.err{color:#c92a2a;font-weight:600}.hint{color:#456;font-size:14px}
+button.sec{background:#e6f7f9;color:#0b7285}button.danger{background:#fff;color:#c92a2a;border:1px solid #f3c2c2}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=text],input[type=password]{width:100%;font-size:17px;padding:12px;border:2px solid #bcd;border-radius:10px;margin:6px 0 12px}
+#code{font-size:22px;letter-spacing:8px;text-align:center}
+label{font-weight:600;font-size:15px}
+.err{color:#c92a2a;font-weight:600}.hint{color:#456;font-size:14px}.ok{color:#2b8a3e;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
 details{margin:0 0 12px}summary{font-size:18px;font-weight:700;cursor:pointer;padding:6px 0}
 .doc{border:1px solid #d7e6e8;border-radius:12px;padding:12px;margin:10px 0}
-.doc b{font-size:16px}.tag{display:inline-block;background:#fff4e5;color:#b35c00;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
-a.btn{display:inline-block;background:#0b7285;color:#fff;text-decoration:none;border-radius:10px;padding:10px 14px;font-weight:600;margin-top:8px}
-#panel{display:none}
+.doc b{font-size:16px}.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
+.tag.p{background:#fff4e5;color:#b35c00}.tag.s{background:#e6f7e9;color:#2b8a3e}
+.page{position:relative;margin:0 auto 12px;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.18);width:100%;cursor:crosshair}
+.page canvas{display:block;width:100%;height:auto}
+.spot{position:absolute;border:2px dashed #e8590c;background:rgba(232,89,12,.12);border-radius:6px;display:flex;align-items:center;justify-content:center;color:#d9480f;font-weight:700;font-size:13px}
+.spot .badge{position:absolute;top:2px;left:4px;background:#0b7285;color:#fff;border-radius:999px;padding:1px 7px;font-size:12px}
+#panel,#editor{display:none}
+textarea{width:100%;height:70px;border:2px solid #bcd;border-radius:10px;padding:8px;font-size:12px}
 </style></head><body>
-<header><h1>Tu panel</h1><p>Firma de Documentos · muestra pública</p></header>
+<header><h1>Tu panel</h1><p>Firma de Documentos</p></header>
 <main>
 <section class="card" id="lock">
   <h2>Introduce tu código</h2>
   <p class="hint">Para acceder a tu panel debes introducir el código.</p>
-  <input id="code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Código de acceso">
+  <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Código de acceso">
   <p class="err" id="err"></p>
   <button id="enter" style="width:100%">Entrar</button>
 </section>
+
 <section id="panel">
   <div class="card">
     <button id="newdoc" style="width:100%">＋ Nuevo documento</button>
-    <p class="hint" id="newhint"></p>
     <div class="row"><button class="sec" id="block">Bloquear panel</button></div>
+    <p class="hint">Tus documentos se guardan en este navegador. El enlace del cliente lleva el documento adentro, así abre en otro teléfono sin cuentas. Al confirmar, el cliente descarga/comparte el firmado y te lo devuelve; luego lo importas aquí con «Importar firmado».</p>
   </div>
+
+  <div class="card" id="editor">
+    <h2 style="margin-top:0">Nuevo documento</h2>
+    <label>Título</label><input type="text" id="fTitle" placeholder="Ej.: Factura 123">
+    <label>Nombre del cliente</label><input type="text" id="fSigner" placeholder="Ej.: Juan Pérez">
+    <label>Documento PDF</label>
+    <div class="row"><input type="file" id="fPdf" accept="application/pdf,.pdf"></div>
+    <p class="hint" id="editHint">Sube el PDF y toca la hoja en cada lugar donde el cliente debe firmar, en orden.</p>
+    <div id="editPages"></div>
+    <div class="row">
+      <button class="sec" id="undoSpot">Borrar último lugar</button>
+      <button class="sec" id="clearSpots">Borrar todos</button>
+    </div>
+    <p class="err" id="editErr"></p>
+    <div class="row">
+      <button id="saveDoc">Guardar documento</button>
+      <button class="sec" id="cancelDoc">Cancelar</button>
+    </div>
+  </div>
+
   <div class="card">
-    <details open>
-      <summary>Pendientes (1)</summary>
-      <div class="doc">
-        <b>Documento de muestra</b><span class="tag">Pendiente</span>
-        <p class="hint">Para: Cliente de Prueba</p>
-        <a class="btn" href="./#/firmar/9be495e97b1000796db405b71af05a006a7f">Abrir enlace del cliente</a>
-      </div>
-    </details>
-    <details>
-      <summary>Tus documentos (0)</summary>
-      <p class="hint">Aquí aparecerán los documentos firmados.</p>
-    </details>
+    <details open id="pendBox"><summary id="pendSum">Pendientes (0)</summary><div id="pendList"></div></details>
+    <details id="signedBox"><summary id="signedSum">Tus documentos (0)</summary><div id="signedList"></div></details>
   </div>
-  <p class="hint">Panel de muestra publicado en GitHub. Los documentos reales se guardan en tu panel de Muse.</p>
+  <div class="card" id="linkCard" style="display:none">
+    <h3 style="margin-top:0">Enlace del cliente</h3>
+    <p class="hint" id="linkWarn"></p>
+    <textarea id="linkText" readonly></textarea>
+    <div class="row"><button id="copyLink">Copiar enlace</button><button class="sec" id="shareLink">Compartir</button></div>
+    <p class="ok" id="copyOk"></p>
+  </div>
 </section>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
 <script>
-var lock=document.getElementById('lock'),panel=document.getElementById('panel'),
-code=document.getElementById('code'),err=document.getElementById('err');
+const $=id=>document.getElementById(id);
+const SAMPLE={id:"muestra",title:"Documento de muestra",signerName:"Cliente de Prueba",status:"pendiente",sample:true,
+ link:location.origin+location.pathname.replace(/panel\.html$/,"")+"#/firmar/9be495e97b1000796db405b71af05a006a7f",spots:[],created:0};
+// ---------- IndexedDB ----------
+let db=null;
+function openDb(){return new Promise((res,rej)=>{
+ const r=indexedDB.open("firma-panel",1);
+ r.onupgradeneeded=()=>r.result.createObjectStore("docs",{keyPath:"id"});
+ r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error);});}
+function tx(mode,fn){return new Promise((res,rej)=>{
+ const t=db.transaction("docs",mode),s=t.objectStore("docs");let out;
+ const rq=fn(s);if(rq)rq.onsuccess=()=>out=rq.result;
+ t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error);});}
+const allDocs=()=>tx("readonly",s=>s.getAll()).then(a=>(a||[]).sort((x,y)=>y.created-x.created));
+const putDoc=d=>tx("readwrite",s=>s.put(d));
+const delDoc=id=>tx("readwrite",s=>s.delete(id));
+// ---------- Código ----------
 function enter(){
-  if(code.value.trim()==='2407'){lock.style.display='none';panel.style.display='block';err.textContent='';}
-  else{err.textContent='Código incorrecto';code.value='';code.focus();}
+ if($("code").value.trim()==="2407"){$("lock").style.display="none";$("panel").style.display="block";$("err").textContent="";render();}
+ else{$("err").textContent="Código incorrecto";$("code").value="";$("code").focus();}
 }
-document.getElementById('enter').onclick=enter;
-code.addEventListener('keydown',function(e){if(e.key==='Enter')enter();});
-document.getElementById('block').onclick=function(){panel.style.display='none';lock.style.display='block';code.value='';code.focus();};
-document.getElementById('newdoc').onclick=function(){
-  document.getElementById('newhint').textContent='En esta muestra pública el documento ya está creado: «Documento de muestra». Los documentos nuevos se crean en tu panel de Muse.';
+$("enter").onclick=enter;
+$("code").addEventListener("keydown",e=>{if(e.key==="Enter")enter();});
+$("block").onclick=()=>{$("panel").style.display="none";$("lock").style.display="block";$("code").value="";$("code").focus();};
+// ---------- Editor ----------
+let editPdfBytes=null,editSpots=[];
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+$("newdoc").onclick=()=>{$("editor").style.display="block";$("editor").scrollIntoView({behavior:"smooth"});};
+$("cancelDoc").onclick=()=>{$("editor").style.display="none";};
+$("fPdf").onchange=async()=>{
+ const f=$("fPdf").files[0];if(!f)return;
+ if(!$("fTitle").value)$("fTitle").value=f.name.replace(/\.pdf$/i,"");
+ editPdfBytes=await f.arrayBuffer();editSpots=[];
+ await renderEditPages();
+ $("editHint").textContent="Toca la hoja en cada lugar donde el cliente debe firmar, en orden. Lugares marcados: 0.";
 };
-code.focus();
+async function renderEditPages(){
+ const pdf=await pdfjsLib.getDocument({data:editPdfBytes.slice(0)}).promise;
+ const box=$("editPages");box.innerHTML="";
+ for(let p=1;p<=pdf.numPages;p++){
+  const page=await pdf.getPage(p),vp=page.getViewport({scale:2});
+  const wrap=document.createElement("div");wrap.className="page";wrap.dataset.page=p-1;
+  const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
+  wrap.appendChild(cv);box.appendChild(wrap);
+  await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
+  wrap.onclick=e=>{
+   const r=wrap.getBoundingClientRect();
+   const cx=(e.clientX-r.left)/r.width,cy=(e.clientY-r.top)/r.height;
+   const w=0.34,h=0.085;
+   const x=Math.min(Math.max(cx-w/2,0),1-w),y=Math.min(Math.max(cy-h/2,0),1-h);
+   editSpots.push({page:p-1,x,y,w,h,label:"Firma "+(editSpots.length+1)});
+   drawSpots();
+  };
+ }
+ drawSpots();
+}
+function drawSpots(){
+ document.querySelectorAll("#editPages .spot").forEach(el=>el.remove());
+ editSpots.forEach((s,i)=>{
+  const wrap=document.querySelector('#editPages .page[data-page="'+s.page+'"]');if(!wrap)return;
+  const el=document.createElement("div");el.className="spot";
+  el.style.left=(s.x*100)+"%";el.style.top=(s.y*100)+"%";el.style.width=(s.w*100)+"%";el.style.height=(s.h*100)+"%";
+  el.innerHTML='<span class="badge">'+(i+1)+'</span><span>Firma '+(i+1)+'</span>';
+  wrap.appendChild(el);
+ });
+ if(editPdfBytes)$("editHint").textContent="Toca la hoja para marcar lugares en orden. Lugares marcados: "+editSpots.length+".";
+}
+$("undoSpot").onclick=()=>{editSpots.pop();drawSpots();};
+$("clearSpots").onclick=()=>{editSpots=[];drawSpots();};
+// ---------- Enlace del cliente (documento incrustado) ----------
+function bytesToB64url(bytes){
+ let bin="";const CH=0x8000;
+ for(let i=0;i<bytes.length;i+=CH)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+CH));
+ return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+async function makeLink(doc){
+ if(doc.sample)return doc.link;
+ const payload=JSON.stringify({v:1,title:doc.title,signerName:doc.signerName,spots:doc.spots,
+   pdf:bytesToB64url(new Uint8Array(doc.pdfBytes))});
+ const packed=pako.deflate(new TextEncoder().encode(payload),{level:9});
+ const base=location.origin+location.pathname.replace(/panel\.html$/,"");
+ return base+"#/firmar/datos/"+bytesToB64url(packed);
+}
+async function showLink(doc){
+ const link=await makeLink(doc);
+ $("linkCard").style.display="block";$("linkText").value=link;$("copyOk").textContent="";
+ $("linkWarn").textContent=link.length>60000?
+  "Ojo: este enlace es muy largo ("+link.length.toLocaleString()+" caracteres) porque lleva el PDF adentro; WhatsApp u otras apps pueden cortarlo. Para PDFs grandes usa tu panel de Muse, que genera un enlace corto.":
+  link.length>8000?
+  "El enlace lleva el documento adentro ("+link.length.toLocaleString()+" caracteres). Envíalo completo, sin cortarlo.":
+  "Envía este enlace al cliente. Abre en su teléfono sin cuentas.";
+ $("linkCard").scrollIntoView({behavior:"smooth"});
+}
+$("copyLink").onclick=async()=>{
+ try{await navigator.clipboard.writeText($("linkText").value);$("copyOk").textContent="✓ Enlace copiado.";}
+ catch(e){$("linkText").select();document.execCommand("copy");$("copyOk").textContent="✓ Enlace copiado.";}
+};
+$("shareLink").onclick=async()=>{
+ const url=$("linkText").value;
+ if(navigator.share){try{await navigator.share({title:"Documento para firmar",text:"Abre este enlace para firmar tu documento:",url});}catch(e){}}
+ else $("copyLink").click();
+};
+// ---------- Guardar ----------
+$("saveDoc").onclick=async()=>{
+ const title=$("fTitle").value.trim(),signer=$("fSigner").value.trim();
+ if(!title||!signer||!editPdfBytes||!editSpots.length){
+  $("editErr").textContent="Completa título, nombre del cliente, sube el PDF y marca al menos un lugar de firma.";return;}
+ $("editErr").textContent="";
+ const doc={id:"d"+Date.now().toString(36),title,signerName:signer,status:"pendiente",
+   spots:editSpots.slice(),pdfBytes:editPdfBytes,created:Date.now()};
+ await putDoc(doc);
+ $("editor").style.display="none";
+ $("fTitle").value="";$("fSigner").value="";$("fPdf").value="";editPdfBytes=null;editSpots=[];$("editPages").innerHTML="";
+ await render();await showLink(doc);
+};
+// ---------- Lista ----------
+function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function download(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
+async function render(){
+ let docs=[];
+ try{docs=await allDocs();}catch(e){}
+ if(!localStorage.getItem("muestra-borrada"))docs=[SAMPLE].concat(docs);
+ const pend=docs.filter(d=>d.status!=="firmado"),signed=docs.filter(d=>d.status==="firmado");
+ $("pendSum").textContent="Pendientes ("+pend.length+")";
+ $("signedSum").textContent="Tus documentos ("+signed.length+")";
+ const card=d=>{
+  const el=document.createElement("div");el.className="doc";
+  el.innerHTML="<b>"+esc(d.title)+'</b><span class="tag '+(d.status==="firmado"?"s":"p")+'">'+
+    (d.status==="firmado"?"✓ Firmado":"Pendiente")+"</span>"+
+    '<p class="hint">Para: '+esc(d.signerName)+"</p>";
+  const row=document.createElement("div");row.className="row";
+  const bLink=document.createElement("button");bLink.textContent="Enlace del cliente";
+  bLink.onclick=()=>showLink(d);row.appendChild(bLink);
+  if(d.status!=="firmado"&&!d.sample){
+   const bImp=document.createElement("button");bImp.className="sec";bImp.textContent="Importar firmado";
+   const inp=document.createElement("input");inp.type="file";inp.accept="application/pdf,.pdf";inp.style.display="none";
+   inp.onchange=async()=>{const f=inp.files[0];if(!f)return;
+     d.signedBytes=await f.arrayBuffer();d.status="firmado";await putDoc(d);render();};
+   bImp.onclick=()=>inp.click();row.appendChild(bImp);row.appendChild(inp);
+  }
+  if(d.status==="firmado"&&d.signedBytes){
+   const bView=document.createElement("button");bView.className="sec";bView.textContent="Ver firmado";
+   bView.onclick=()=>window.open(URL.createObjectURL(new Blob([d.signedBytes],{type:"application/pdf"})),"_blank");
+   const bDl=document.createElement("button");bDl.className="sec";bDl.textContent="Descargar firmado";
+   bDl.onclick=()=>download(new Blob([d.signedBytes],{type:"application/pdf"}),d.title+" - firmado.pdf");
+   row.appendChild(bView);row.appendChild(bDl);
+  }
+  const bDel=document.createElement("button");bDel.className="danger";bDel.textContent="Eliminar documento";
+  bDel.onclick=async()=>{
+   if(!confirm("¿Eliminar «"+d.title+"»? No se puede deshacer."))return;
+   if(d.sample)localStorage.setItem("muestra-borrada","1");else await delDoc(d.id);
+   render();
+  };
+  row.appendChild(bDel);el.appendChild(row);return el;
+ };
+ $("pendList").innerHTML=pend.length?"":'<p class="hint">No hay documentos pendientes.</p>';
+ pend.forEach(d=>$("pendList").appendChild(card(d)));
+ $("signedList").innerHTML=signed.length?"":'<p class="hint">Aquí aparecerán los documentos firmados que importes.</p>';
+ signed.forEach(d=>$("signedList").appendChild(card(d)));
+}
+openDb().catch(()=>{});
+$("code").focus();
 </script></body></html>

@@ -52,11 +52,26 @@ body.sheet-mode #redo{display:inline-block}
 </div></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
 <script>
 const SAMPLE={title:"Muestra - Factura Puente QB (prueba de firma)",signerName:"Cliente de ejemplo",token:"6106dcc90c5e8c65594c9d5aea0764d8bbe2",receiveUrl:"https://webhook.site/994fbcbf-8dda-4876-aef7-3e263b82e5a4",pdf:"docs/6106dcc90c5e8c65594c9d5aea0764d8bbe2.pdf",spots:[{page:0,x:0.1158,y:0.849,w:0.2918,h:0.0455,label:"Recibido por"},{page:0,x:0.5929,y:0.849,w:0.2918,h:0.0455,label:"Entregado por"}]};
 let cfg=null,pdfBytes=null,applied=0,signedBlob=null,sent=false;
 const $=id=>document.getElementById(id);
-function token(){const m=location.hash.match(/#\/firmar\/([A-Za-z0-9_-]+)/);return m?m[1]:null}
+function token(){const m=location.hash.match(/#\/firmar\/([A-Za-z0-9_-]+)/);return m&&m[1]!=="datos"?m[1]:null}
+// Enlace con el documento incrustado (panel público, sin servidor):
+// #/firmar/datos/<payload> lleva título, cliente, lugares y el PDF
+// comprimido en el propio enlace, así abre en otro dispositivo.
+function embedded(){
+ const m=location.hash.match(/#\/firmar\/datos\/([A-Za-z0-9_-]+)/);if(!m)return null;
+ let b64=m[1].replace(/-/g,"+").replace(/_/g,"/");while(b64.length%4)b64+="=";
+ const bin=atob(b64),bytes=new Uint8Array(bin.length);
+ for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ const data=JSON.parse(new TextDecoder().decode(pako.inflate(bytes)));
+ let pb=data.pdf.replace(/-/g,"+").replace(/_/g,"/");while(pb.length%4)pb+="=";
+ const pbin=atob(pb),pdf=new Uint8Array(pbin.length);
+ for(let i=0;i<pbin.length;i++)pdf[i]=pbin.charCodeAt(i);
+ return{cfg:{title:data.title,signerName:data.signerName,spots:data.spots,receiveUrl:null,embedded:true},pdf:pdf.buffer};
+}
 // Ruta rápida: el documento se lee de la API de GitHub, que refleja el
 // push al instante, sin esperar la propagación de GitHub Pages (~40 s).
 // Si la API falla (límite de consultas, red), se cae a la copia de Pages.
@@ -72,14 +87,17 @@ async function fetchDoc(t,ext){
 }
 async function load(){
  try{
-  const t=token();
-  if(t){const r=await fetchDoc(t,"json");cfg=await r.json();}
+  const t=token(),emb=embedded();
+  if(emb)cfg=emb.cfg;
+  else if(t){const r=await fetchDoc(t,"json");cfg=await r.json();}
   else cfg=SAMPLE;
+  if(cfg.embedded)$("finishHint").textContent="Al confirmar, se descarga/comparte tu documento firmado para que se lo devuelvas a quien te envió el enlace.";
   $("title").textContent=cfg.title||"Firmar documento";
   if(cfg.signerName)$("subtitle").textContent="Hola "+cfg.signerName+". Revisa el documento, dibuja tu firma una vez y aplícala dando clic en cada lugar, en orden.";
-  const pr=t?await fetchDoc(t,"pdf"):await fetch(cfg.pdf,{cache:"no-store"});
+  if(emb)pdfBytes=emb.pdf;
+  else{const pr=t?await fetchDoc(t,"pdf"):await fetch(cfg.pdf,{cache:"no-store"});
   if(!pr.ok)throw new Error("No se pudo cargar el PDF");
-  pdfBytes=await pr.arrayBuffer();
+  pdfBytes=await pr.arrayBuffer();}
   pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   const pdf=await pdfjsLib.getDocument({data:pdfBytes.slice(0)}).promise;
   const pages=$("pages");pages.innerHTML="";
@@ -177,7 +195,22 @@ $("finish").onclick=async()=>{
  const btn=$("finish");btn.disabled=true;btn.textContent="Enviando…";
  try{
   signedBlob=await makeSigned();
-  if(!cfg.receiveUrl)throw new Error("sin buzón de recepción");
+  if(!cfg.receiveUrl){
+   // Sin buzón: el firmado se comparte/descarga y el cliente lo devuelve.
+   const file=new File([signedBlob],fname(),{type:"application/pdf"});
+   let shared=false;
+   if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title:fname()});shared=true;}catch(e){}
+   }
+   if(!shared){const a=document.createElement("a");a.href=URL.createObjectURL(signedBlob);a.download=fname();a.click();}
+   sent=true;btn.textContent="✓ Firmado";
+   $("status").textContent="✓ Documento firmado. "+(shared?"Compártelo con quien te envió el enlace.":"Se descargó el firmado: envíaselo a quien te envió el enlace.");
+   $("finishHint").textContent="Gracias. Puedes cerrar esta página.";
+   $("nextHint").textContent="Gracias. Puedes cerrar esta página.";
+   $("fallback").style.display="flex";
+   window.scrollTo({top:0,behavior:"smooth"});
+   return;
+  }
   const body=JSON.stringify({token:token()||cfg.token,signerName:cfg.signerName||"Cliente",appliedSpotCount:applied,signedPdfBase64:await blobToBase64(signedBlob)});
   const r=await fetch(cfg.receiveUrl,{method:"POST",headers:{"Content-Type":"application/json"},body});
   if(!r.ok)throw new Error("envío rechazado ("+r.status+")");
