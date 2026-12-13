@@ -38,7 +38,7 @@ button.sec{background:#e6f7f9;color:#0b7285}button:disabled{opacity:.45;cursor:n
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script>
-const SAMPLE={title:"Muestra - Factura Puente QB (prueba de firma)",signerName:"Cliente de ejemplo",pdf:"docs/6106dcc90c5e8c65594c9d5aea0764d8bbe2.pdf",spots:[{page:0,x:0.1158,y:0.849,w:0.2918,h:0.0455,label:"Recibido por"},{page:0,x:0.5929,y:0.849,w:0.2918,h:0.0455,label:"Entregado por"}]};
+const SAMPLE={title:"Muestra - Factura Puente QB (prueba de firma)",signerName:"Cliente de ejemplo",token:"6106dcc90c5e8c65594c9d5aea0764d8bbe2",receiveUrl:"https://webhook.site/994fbcbf-8dda-4876-aef7-3e263b82e5a4",pdf:"docs/6106dcc90c5e8c65594c9d5aea0764d8bbe2.pdf",spots:[{page:0,x:0.1158,y:0.849,w:0.2918,h:0.0455,label:"Recibido por"},{page:0,x:0.5929,y:0.849,w:0.2918,h:0.0455,label:"Entregado por"}]};
 let cfg=null,pdfBytes=null,applied=0,signedBlob=null,sent=false;
 const $=id=>document.getElementById(id);
 function token(){const m=location.hash.match(/#\/firmar\/([A-Za-z0-9_-]+)/);return m?m[1]:null}
@@ -104,7 +104,7 @@ $("finish").onclick=async()=>{
  try{
   signedBlob=await makeSigned();
   if(!cfg.receiveUrl)throw new Error("sin buzón de recepción");
-  const body=JSON.stringify({token:token(),signerName:cfg.signerName||"Cliente",appliedSpotCount:applied,signedPdfBase64:await blobToBase64(signedBlob)});
+  const body=JSON.stringify({token:token()||cfg.token,signerName:cfg.signerName||"Cliente",appliedSpotCount:applied,signedPdfBase64:await blobToBase64(signedBlob)});
   const r=await fetch(cfg.receiveUrl,{method:"POST",headers:{"Content-Type":"application/json"},body});
   if(!r.ok)throw new Error("envío rechazado ("+r.status+")");
   sent=true;btn.textContent="✓ Firmado y enviado";
