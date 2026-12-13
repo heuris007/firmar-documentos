@@ -123,8 +123,9 @@ function cobroHtml(p){
  const delMes=(c.pending||[]).filter(i=>{const d=new Date(i.signedAt);
   return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth();});
  const viejos=n-delMes.length;
- let h='<p class="monto">Firmados: '+n+" · A cobrar: US$"+monto+"</p>"+
-  '<p class="hint">US$1 por cada documento firmado.</p>';
+ const gratis=c.freeTotal||10,usados=c.freeUsed||0,total=c.totalSigned||0;
+ let h='<p class="monto">Firmados: '+total+" · Gratis: "+usados+"/"+gratis+" · A cobrar: US$"+monto+"</p>"+
+  '<p class="hint">Primeros '+gratis+' documentos firmados gratis; después US$1 por cada documento firmado.</p>';
  h+="<details><summary>Detalle del mes actual ("+delMes.length+")</summary>";
  h+=delMes.length?"<ul>"+delMes.map(i=>"<li>"+esc(i.title)+" — firmado por "+esc(i.signedBy||"")+" · "+fechaCorta(i.signedAt)+" · US$1</li>").join("")+"</ul>"
   :'<p class="hint">Sin documentos firmados este mes pendientes de cobro.</p>';

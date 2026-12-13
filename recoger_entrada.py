@@ -44,6 +44,7 @@ MAX_PDF = 5 * 1024 * 1024
 MAX_NUEVOS = 5
 TOKEN_RE = re.compile(r"^[a-f0-9]{32}$")
 PRECIO_USD = 1  # US$1 por documento firmado, decisión de Heuris
+GRATIS = 10  # primeros 10 documentos firmados gratis por perfil, decisión de Heuris 2026-12-13
 
 
 def run(*args):
@@ -181,6 +182,13 @@ def _firmados_de_perfil(reg, pid):
     return sorted(items, key=lambda i: i["signedAt"])
 
 
+def _pendientes_cobrables(reg, pid, cobrados):
+    """Firmados que se cobran: del 11 en adelante (primeros 10 gratis),
+    sin los ya marcados como cobrados."""
+    return [i for i in _firmados_de_perfil(reg, pid)[GRATIS:]
+            if i["token"] not in cobrados]
+
+
 def sincronizar_cobros(reg, solo=None):
     """Publica perfiles/<id>.cobros.json al día para cada perfil.
 
@@ -201,9 +209,11 @@ def sincronizar_cobros(reg, solo=None):
         actual = _leer_cobros(pid)
         cobrados = {i.get("token") for h in actual.get("history", [])
                     for i in h.get("items", [])}
-        pendientes = [i for i in _firmados_de_perfil(reg, pid)
-                      if i["token"] not in cobrados]
+        firmados = _firmados_de_perfil(reg, pid)
+        pendientes = _pendientes_cobrables(reg, pid, cobrados)
         resumen = {"id": pid, "priceUsd": PRECIO_USD,
+                   "freeTotal": GRATIS, "freeUsed": min(len(firmados), GRATIS),
+                   "totalSigned": len(firmados),
                    "pendingCount": len(pendientes),
                    "pendingAmountUsd": len(pendientes) * PRECIO_USD,
                    "pending": pendientes,
@@ -236,8 +246,7 @@ def procesar_cobro(payload, reg):
     actual = _leer_cobros(pid)
     cobrados = {i.get("token") for h in actual.get("history", [])
                 for i in h.get("items", [])}
-    pendientes = [i for i in _firmados_de_perfil(reg, pid)
-                  if i["token"] not in cobrados]
+    pendientes = _pendientes_cobrables(reg, pid, cobrados)
     pedidos = payload.get("tokens")
     if isinstance(pedidos, list) and pedidos:
         pedidos = {t for t in pedidos if isinstance(t, str)}
