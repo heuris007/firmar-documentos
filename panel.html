@@ -19,8 +19,12 @@ details{margin:0 0 12px}summary{font-size:18px;font-weight:700;cursor:pointer;pa
 .doc{border:1px solid #d7e6e8;border-radius:12px;padding:12px;margin:10px 0}
 .doc b{font-size:16px}.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
 .tag.p{background:#fff4e5;color:#b35c00}.tag.s{background:#e6f7e9;color:#2b8a3e}
-.page{position:relative;margin:0 auto 12px;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.18);width:100%;cursor:crosshair}
-.page canvas{display:block;width:100%;height:auto}
+/* Hoja completa: cada página se ajusta entera a la pantalla (sin recorte)
+   para seleccionar los lugares de firma viéndola completa. */
+.page{position:relative;margin:0 auto 12px;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.18);cursor:crosshair;
+ width:min(100%,calc((100dvh - 210px)*var(--ar,.773)))}
+.page canvas{display:block;width:100%;height:100%}
+#editBar{position:sticky;bottom:0;background:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom));z-index:5;border-top:1px solid #d7e6e8}
 .spot{position:absolute;border:2px dashed #e8590c;background:rgba(232,89,12,.12);border-radius:6px;display:flex;align-items:center;justify-content:center;color:#d9480f;font-weight:700;font-size:13px}
 .spot .badge{position:absolute;top:2px;left:4px;background:#0b7285;color:#fff;border-radius:999px;padding:1px 7px;font-size:12px}
 #panel,#editor{display:none}
@@ -40,7 +44,7 @@ textarea{width:100%;height:70px;border:2px solid #bcd;border-radius:10px;padding
   <div class="card">
     <button id="newdoc" style="width:100%">＋ Nuevo documento</button>
     <div class="row"><button class="sec" id="block">Bloquear panel</button></div>
-    <p class="hint">Tus documentos se guardan en este navegador. El enlace del cliente lleva el documento adentro, así abre en otro teléfono sin cuentas. Al confirmar, el cliente descarga/comparte el firmado y te lo devuelve; luego lo importas aquí con «Importar firmado».</p>
+    <p class="hint">Tus documentos se guardan en este navegador. Al guardar uno nuevo se crea su enlace corto del cliente: tarda alrededor de un minuto en activarse y aquí verás «✓ Enlace listo». El firmado regresa solo a tu panel de Muse.</p>
   </div>
 
   <div class="card" id="editor">
@@ -49,16 +53,19 @@ textarea{width:100%;height:70px;border:2px solid #bcd;border-radius:10px;padding
     <label>Nombre del cliente</label><input type="text" id="fSigner" placeholder="Ej.: Juan Pérez">
     <label>Documento PDF</label>
     <div class="row"><input type="file" id="fPdf" accept="application/pdf,.pdf"></div>
-    <p class="hint" id="editHint">Sube el PDF y toca la hoja en cada lugar donde el cliente debe firmar, en orden.</p>
+    <p class="hint" id="editHint">Sube el PDF: cada hoja se muestra completa en la pantalla. Tócala en cada lugar donde el cliente debe firmar, en orden.</p>
     <div id="editPages"></div>
-    <div class="row">
-      <button class="sec" id="undoSpot">Borrar último lugar</button>
-      <button class="sec" id="clearSpots">Borrar todos</button>
-    </div>
-    <p class="err" id="editErr"></p>
-    <div class="row">
-      <button id="saveDoc">Guardar documento</button>
-      <button class="sec" id="cancelDoc">Cancelar</button>
+    <div id="editBar">
+      <p class="hint" id="spotCount" style="margin:0 0 8px"></p>
+      <div class="row" style="margin-top:0">
+        <button class="sec" id="undoSpot">Borrar último lugar</button>
+        <button class="sec" id="clearSpots">Borrar todos</button>
+      </div>
+      <p class="err" id="editErr"></p>
+      <div class="row">
+        <button id="saveDoc">Guardar documento</button>
+        <button class="sec" id="cancelDoc">Cancelar</button>
+      </div>
     </div>
   </div>
 
@@ -76,9 +83,14 @@ textarea{width:100%;height:70px;border:2px solid #bcd;border-radius:10px;padding
 </section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
+// Buzón de entrada: el panel hace POST del documento nuevo aquí y el
+// vigilante lo publica en GitHub con enlace corto #/firmar/<token>.
+// El uuid es público (va en esta página); el vigilante valida cada payload.
+const INBOX_UUID="730b26f3-8f95-4052-94d3-6f46f75d873d";
+const BASE=location.origin+location.pathname.replace(/panel\.html$/,"");
+const API="https://api.github.com/repos/heuris007/firmar-documentos/contents/";
 const SAMPLE={id:"muestra",title:"Documento de muestra",signerName:"Cliente de Prueba",status:"pendiente",sample:true,
  link:location.origin+location.pathname.replace(/panel\.html$/,"")+"#/firmar/9be495e97b1000796db405b71af05a006a7f",spots:[],created:0};
 // ---------- IndexedDB ----------
@@ -120,6 +132,7 @@ async function renderEditPages(){
  for(let p=1;p<=pdf.numPages;p++){
   const page=await pdf.getPage(p),vp=page.getViewport({scale:2});
   const wrap=document.createElement("div");wrap.className="page";wrap.dataset.page=p-1;
+  wrap.style.setProperty("--ar",vp.width/vp.height);wrap.style.aspectRatio=vp.width+"/"+vp.height;
   const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
   wrap.appendChild(cv);box.appendChild(wrap);
   await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
@@ -143,32 +156,62 @@ function drawSpots(){
   el.innerHTML='<span class="badge">'+(i+1)+'</span><span>Firma '+(i+1)+'</span>';
   wrap.appendChild(el);
  });
- if(editPdfBytes)$("editHint").textContent="Toca la hoja para marcar lugares en orden. Lugares marcados: "+editSpots.length+".";
+ if(editPdfBytes)$("spotCount").textContent="Hoja completa en pantalla. Tócala para marcar lugares en orden. Lugares marcados: "+editSpots.length+".";
 }
 $("undoSpot").onclick=()=>{editSpots.pop();drawSpots();};
 $("clearSpots").onclick=()=>{editSpots=[];drawSpots();};
-// ---------- Enlace del cliente (documento incrustado) ----------
-function bytesToB64url(bytes){
+// ---------- Enlace corto del cliente ----------
+// El documento se envía al buzón de entrada y el vigilante lo publica en
+// GitHub; el enlace es corto (#/firmar/<token>) y se activa en ~1 minuto.
+function newToken(){
+ const b=new Uint8Array(16);crypto.getRandomValues(b);
+ return Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");
+}
+function bytesToB64(bytes){
  let bin="";const CH=0x8000;
  for(let i=0;i<bytes.length;i+=CH)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+CH));
- return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+ return btoa(bin);
 }
-async function makeLink(doc){
- if(doc.sample)return doc.link;
- const payload=JSON.stringify({v:1,title:doc.title,signerName:doc.signerName,spots:doc.spots,
-   pdf:bytesToB64url(new Uint8Array(doc.pdfBytes))});
- const packed=pako.deflate(new TextEncoder().encode(payload),{level:9});
- const base=location.origin+location.pathname.replace(/panel\.html$/,"");
- return base+"#/firmar/datos/"+bytesToB64url(packed);
+const shortLink=doc=>BASE+"#/firmar/"+doc.token;
+async function sendToInbox(doc){
+ const body=JSON.stringify({type:"panel-doc",token:doc.token,title:doc.title,
+   signerName:doc.signerName,spots:doc.spots,
+   pdfBase64:bytesToB64(new Uint8Array(doc.pdfBytes))});
+ const r=await fetch("https://webhook.site/"+INBOX_UUID,
+   {method:"POST",headers:{"Content-Type":"application/json"},body});
+ if(!r.ok)throw new Error("envío rechazado ("+r.status+")");
 }
+async function linkReady(doc){
+ try{
+  const r=await fetch(API+"docs/"+doc.token+".json?cb="+Date.now(),
+    {cache:"no-store",headers:{Accept:"application/vnd.github.raw+json"}});
+  if(r.ok){const cfg=await r.json();return cfg.token===doc.token;}
+ }catch(e){}
+ return false;
+}
+let pollTimer=null;
 async function showLink(doc){
- const link=await makeLink(doc);
- $("linkCard").style.display="block";$("linkText").value=link;$("copyOk").textContent="";
- $("linkWarn").textContent=link.length>60000?
-  "Ojo: este enlace es muy largo ("+link.length.toLocaleString()+" caracteres) porque lleva el PDF adentro; WhatsApp u otras apps pueden cortarlo. Para PDFs grandes usa tu panel de Muse, que genera un enlace corto.":
-  link.length>8000?
-  "El enlace lleva el documento adentro ("+link.length.toLocaleString()+" caracteres). Envíalo completo, sin cortarlo.":
-  "Envía este enlace al cliente. Abre en su teléfono sin cuentas.";
+ if(doc.sample){$("linkCard").style.display="block";$("linkText").value=doc.link;
+   $("linkWarn").textContent="✓ Enlace listo. Envía este enlace al cliente.";
+   $("copyLink").disabled=false;$("shareLink").disabled=false;$("copyOk").textContent="";
+   $("linkCard").scrollIntoView({behavior:"smooth"});return;}
+ if(!doc.token){doc.token=newToken();await putDoc(doc);}
+ if(!doc.linkActive&&doc.pdfBytes){try{await sendToInbox(doc);}catch(e){}}
+ $("linkCard").style.display="block";$("linkText").value=shortLink(doc);$("copyOk").textContent="";
+ clearInterval(pollTimer);
+ const check=async()=>{
+  if(await linkReady(doc)){
+   clearInterval(pollTimer);
+   if(!doc.linkActive){doc.linkActive=true;await putDoc(doc);render();}
+   $("linkWarn").textContent="✓ Enlace listo. Envía este enlace corto al cliente.";
+   $("copyLink").disabled=false;$("shareLink").disabled=false;
+  }else{
+   $("linkWarn").textContent="⏳ Enlace activándose… tarda alrededor de un minuto. Podrás copiarlo cuando diga «✓ Enlace listo».";
+   $("copyLink").disabled=true;$("shareLink").disabled=true;
+  }
+ };
+ await check();
+ if($("copyLink").disabled)pollTimer=setInterval(check,5000);
  $("linkCard").scrollIntoView({behavior:"smooth"});
 }
 $("copyLink").onclick=async()=>{
@@ -186,9 +229,11 @@ $("saveDoc").onclick=async()=>{
  if(!title||!signer||!editPdfBytes||!editSpots.length){
   $("editErr").textContent="Completa título, nombre del cliente, sube el PDF y marca al menos un lugar de firma.";return;}
  $("editErr").textContent="";
- const doc={id:"d"+Date.now().toString(36),title,signerName:signer,status:"pendiente",
-   spots:editSpots.slice(),pdfBytes:editPdfBytes,created:Date.now()};
+ const doc={id:"d"+Date.now().toString(36),token:newToken(),title,signerName:signer,status:"pendiente",
+   spots:editSpots.slice(),pdfBytes:editPdfBytes,created:Date.now(),linkActive:false};
  await putDoc(doc);
+ try{await sendToInbox(doc);}
+ catch(e){$("editErr").textContent="Se guardó, pero no se pudo enviar a activar el enlace. Toca «Enlace del cliente» para reintentarlo.";}
  $("editor").style.display="none";
  $("fTitle").value="";$("fSigner").value="";$("fPdf").value="";editPdfBytes=null;editSpots=[];$("editPages").innerHTML="";
  await render();await showLink(doc);
@@ -207,7 +252,8 @@ async function render(){
   const el=document.createElement("div");el.className="doc";
   el.innerHTML="<b>"+esc(d.title)+'</b><span class="tag '+(d.status==="firmado"?"s":"p")+'">'+
     (d.status==="firmado"?"✓ Firmado":"Pendiente")+"</span>"+
-    '<p class="hint">Para: '+esc(d.signerName)+"</p>";
+    '<p class="hint">Para: '+esc(d.signerName)+
+    (d.sample||d.status==="firmado"?"":d.linkActive?" · ✓ Enlace listo":" · ⏳ Enlace activándose")+"</p>";
   const row=document.createElement("div");row.className="row";
   const bLink=document.createElement("button");bLink.textContent="Enlace del cliente";
   bLink.onclick=()=>showLink(d);row.appendChild(bLink);
