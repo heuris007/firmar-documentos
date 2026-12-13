@@ -76,7 +76,25 @@ function pos(e){const r=pad.getBoundingClientRect();return{x:(e.clientX-r.left)*
 pad.addEventListener("pointerdown",e=>{drawing=true;last=pos(e);pad.setPointerCapture(e.pointerId)});
 pad.addEventListener("pointermove",e=>{if(!drawing)return;const p=pos(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p;hasSig=true;refresh()});
 pad.addEventListener("pointerup",()=>drawing=false);
-$("clear").onclick=()=>{ctx.clearRect(0,0,pad.width,pad.height);hasSig=false;refresh()};
+$("clear").onclick=()=>{ctx.clearRect(0,0,pad.width,pad.height);hasSig=false;signedBlob=null;applied=0;document.querySelectorAll(".spot").forEach(el=>{const i=+el.dataset.i;el.classList.remove("done");el.innerHTML='<span class="badge">'+(i+1)+'</span><span>'+(cfg.spots[i].label||("Lugar "+(i+1)))+'</span>'});refresh()};
+// Recorta el lienzo a la tinta real de la firma (con un pequeño margen).
+// Sin esto, el lienzo completo 800x360 se estiraba dentro del lugar marcado
+// y la firma quedaba diminuta/desplazada respecto a la vista previa.
+function trimmedSignature(){
+ const w=pad.width,h=pad.height,data=ctx.getImageData(0,0,w,h).data;
+ let minX=w,minY=h,maxX=-1,maxY=-1;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  if(data[(y*w+x)*4+3]>10){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;}
+ }
+ if(maxX<0)return null;
+ const m=8;
+ minX=Math.max(0,minX-m);minY=Math.max(0,minY-m);
+ maxX=Math.min(w-1,maxX+m);maxY=Math.min(h-1,maxY+m);
+ const cw=maxX-minX+1,ch=maxY-minY+1;
+ const c=document.createElement("canvas");c.width=cw;c.height=ch;
+ c.getContext("2d").drawImage(pad,minX,minY,cw,ch,0,0,cw,ch);
+ return{dataUrl:c.toDataURL("image/png"),width:cw,height:ch};
+}
 function refresh(){
  if(!cfg)return;
  document.querySelectorAll(".spot").forEach(el=>{const i=+el.dataset.i;el.classList.toggle("next",i===applied&&hasSig);});
@@ -86,15 +104,25 @@ function refresh(){
 function applySpot(i,el){
  if(!hasSig){$("nextHint").textContent="Primero dibuja tu firma arriba.";$("signCard").scrollIntoView({behavior:"smooth"});return}
  if(i!==applied){$("nextHint").textContent="Sigue el orden: ahora toca el lugar "+(applied+1)+".";return}
- const img=document.createElement("img");img.src=pad.toDataURL("image/png");
+ const sig=trimmedSignature();if(!sig)return;
+ const img=document.createElement("img");img.src=sig.dataUrl;
  el.innerHTML='<span class="badge">'+(i+1)+' ✓</span>';el.appendChild(img);el.classList.add("done");el.classList.remove("next");
  applied++;refresh();
 }
 async function makeSigned(){
  const {PDFDocument}=PDFLib;const doc=await PDFDocument.load(pdfBytes.slice(0));
- const png=await doc.embedPng(pad.toDataURL("image/png"));
+ const sig=trimmedSignature();if(!sig)throw new Error("sin firma");
+ const png=await doc.embedPng(sig.dataUrl);
+ // s.y viene medido desde ARRIBA (exportDocument ya convirtió y=1-y-h una
+ // sola vez). En el PDF el origen es abajo: y = height-(s.y+s.h)*height.
+ // La firma recortada se encaja con "contain" (misma proporción que la
+ // vista previa) y centrada dentro del lugar marcado, sin estirarla.
  cfg.spots.forEach(s=>{const page=doc.getPages()[s.page||0],{width,height}=page.getSize();
-  page.drawImage(png,{x:s.x*width,y:height-(s.y+s.h)*height,width:s.w*width,height:s.h*height});});
+  const boxW=s.w*width,boxH=s.h*height;
+  const scale=Math.min(boxW/sig.width,boxH/sig.height);
+  const dw=sig.width*scale,dh=sig.height*scale;
+  page.drawImage(png,{x:s.x*width+(boxW-dw)/2,
+   y:height-(s.y+s.h)*height+(boxH-dh)/2,width:dw,height:dh});});
  const bytes=await doc.save();return new Blob([bytes],{type:"application/pdf"});
 }
 function fname(){return ((cfg.title||"documento")+" - firmado.pdf").replace(/[\\/:*?"<>|]/g,"")}
