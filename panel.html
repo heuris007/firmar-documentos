@@ -364,7 +364,16 @@ async function render(){
   }
   if(d.status==="firmado"&&(d.signedBytes||d.signedUrl)){
    const bView=document.createElement("button");bView.className="sec";bView.textContent="Ver firmado";
-   bView.onclick=()=>window.open(d.signedBytes?URL.createObjectURL(new Blob([d.signedBytes],{type:"application/pdf"})):d.signedUrl,"_blank");
+   bView.onclick=async()=>{
+    // raw.githubusercontent sirve el PDF como octet-stream+nosniff y el
+    // navegador lo muestra en blanco: se baja y se abre como PDF real.
+    const w=window.open("","_blank");
+    try{
+     const bytes=d.signedBytes||await (await fetch(d.signedUrl,{cache:"no-store"})).arrayBuffer();
+     const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+     if(w)w.location=url;else window.open(url,"_blank");
+    }catch(e){if(w)w.location=d.signedUrl;}
+   };
    const bDl=document.createElement("button");bDl.className="sec";bDl.textContent="Descargar firmado";
    bDl.onclick=async()=>{
     if(d.signedBytes){download(new Blob([d.signedBytes],{type:"application/pdf"}),d.title+" - firmado.pdf");return;}
@@ -407,7 +416,7 @@ async function checkSigned(docs){
    const m=await r.json();
    if(m.token!==d.token)continue;
    d.status="firmado";d.signedBy=m.signerName||d.signerName;d.signedAt=m.signedAt||null;
-   d.signedUrl="https://raw.githubusercontent.com/heuris007/firmar-documentos/main/docs/"+d.token+"-firmado.pdf";d.linkActive=true;
+   d.signedUrl="https://heuris007.github.io/firmar-documentos/docs/"+d.token+"-firmado.pdf";d.linkActive=true;
    await putDoc(d);changed=true;
   }catch(e){}
  }
