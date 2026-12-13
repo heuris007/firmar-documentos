@@ -2,23 +2,25 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Firmar documento</title>
+<link rel="icon" type="image/jpeg" href="logo-hst.jpg">
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#eef6f7;color:#123}
-header{background:#0b7285;color:#fff;padding:14px 16px}header h1{font-size:20px;margin:0}header p{margin:4px 0 0;opacity:.92;font-size:14px}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:linear-gradient(180deg,#16283c,#1b2f47 320px,#e8edf3 321px);color:#16283c;min-height:100dvh}
+header{background:#16283c;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;border-bottom:3px solid #d4af37}
+header img{width:52px;height:52px;border-radius:12px;object-fit:cover}header h1{font-size:20px;margin:0}header p{margin:4px 0 0;opacity:.92;font-size:14px}
 main{max-width:860px;margin:0 auto;padding:14px}
-.card{background:#fff;border-radius:14px;padding:14px;margin:0 0 14px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+.card{background:#fff;border-top:3px solid #d4af37;border-radius:14px;padding:14px;margin:0 0 14px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
 .page{position:relative;margin:0 auto 12px;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.18);width:100%}
 .page canvas{display:block;width:100%;height:auto}
-.spot{position:absolute;border:2px dashed #0fa3b1;background:rgba(15,163,177,.10);border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#0b7285;font-weight:700;font-size:13px;overflow:hidden}
+.spot{position:absolute;border:2px dashed #c9a227;background:rgba(212,175,55,.14);border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#7a5c00;font-weight:700;font-size:13px;overflow:hidden}
 .spot.next{border-color:#e8590c;background:rgba(232,89,12,.14);color:#d9480f;animation:pulse 1.2s infinite}
 .spot.done{border-style:solid;border-color:#2b8a3e;background:transparent}
 .spot img{width:100%;height:100%;object-fit:contain;pointer-events:none}
-.spot .badge{position:absolute;top:2px;left:4px;background:#0b7285;color:#fff;border-radius:999px;padding:1px 7px;font-size:12px}
+.spot .badge{position:absolute;top:2px;left:4px;background:#16283c;color:#d4af37;border-radius:999px;padding:1px 7px;font-size:12px}
 .spot.done .badge{background:#2b8a3e}
 @keyframes pulse{50%{box-shadow:0 0 0 5px rgba(232,89,12,.18)}}
-#pad{width:100%;height:180px;border:2px solid #bcd;border-radius:10px;touch-action:none;background:#fff}
-button{background:#0b7285;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:600;cursor:pointer}
-button.sec{background:#e6f7f9;color:#0b7285}button:disabled{opacity:.45;cursor:not-allowed}
+#pad{width:100%;height:180px;border:2px solid #c9a227;border-radius:10px;touch-action:none;background:#fff}
+button{background:linear-gradient(180deg,#d4af37,#c9a227);color:#16283c;box-shadow:0 1px 4px rgba(22,40,60,.35);border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:600;cursor:pointer}
+button.sec{background:#fff;color:#16283c;border:1px solid #c9a227}button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.hint{color:#456;font-size:14px}
 #status{font-weight:600}.err{color:#c92a2a}
 #redo{display:none}
@@ -34,10 +36,10 @@ body.sheet-mode .page canvas{height:100%}
 body.sheet-mode #signCard{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;border-radius:14px 14px 0 0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -2px 12px rgba(0,0,0,.18)}
 body.sheet-mode #signCard h2,body.sheet-mode #pad,body.sheet-mode #finishHint,body.sheet-mode #clear,body.sheet-mode #toSheet{display:none}
 body.sheet-mode #signCard .row{margin-top:6px}
-body.sheet-mode #nextHint{margin:0;font-weight:600;color:#0b7285}
+body.sheet-mode #nextHint{margin:0;font-weight:600;color:#7a5c00}
 body.sheet-mode #redo{display:inline-block}
 </style></head><body>
-<header><h1 id="title">Firmar documento</h1><p id="subtitle">Revisa el documento, dibuja tu firma una vez y aplícala dando clic en cada lugar, en orden.</p></header>
+<header><img src="logo-hst.jpg" alt="HST Signs Document"><div><h1 id="title">Firmar documento</h1><p id="subtitle">Revisa el documento, dibuja tu firma una vez y aplícala dando clic en cada lugar, en orden.</p></div></header>
 <main>
 <div class="card" id="docCard"><div id="status">Cargando documento…</div><div id="pages"></div></div>
 <div class="card" id="signCard">
