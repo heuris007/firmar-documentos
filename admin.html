@@ -69,7 +69,7 @@ let profiles=[];
 try{profiles=JSON.parse(localStorage.getItem("hst-perfiles")||"[]");}catch(e){profiles=[];}
 let cobros={}; // id -> resumen perfiles/<id>.cobros.json (solo admin ve cobros)
 const save=()=>localStorage.setItem("hst-perfiles",JSON.stringify(profiles));
-const linkOf=p=>BASE+"panel.html?perfil="+p.id;
+const linkOf=p=>p.alias?BASE+p.alias+"/":BASE+"panel.html?perfil="+p.id;
 function enter(){
  if($("code").value.trim()==="2407"){$("lock").style.display="none";$("admin").style.display="block";$("err").textContent="";render();}
  else{$("err").textContent="Código incorrecto";$("code").value="";$("code").focus();}
@@ -88,6 +88,7 @@ async function published(p){
   const r=await fetch(API+"perfiles/"+p.id+".json?cb="+Date.now(),{cache:"no-store",headers:{Accept:"application/vnd.github.raw+json"}});
   if(!r.ok)return false;
   const j=await r.json();
+  if(j.alias&&p.alias!==j.alias){p.alias=j.alias;save();render();}
   return j.id===p.id&&String(j.code)===String(p.code)&&!!j.active===!!p.active;
  }catch(e){return false;}
 }

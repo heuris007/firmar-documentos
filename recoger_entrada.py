@@ -263,6 +263,42 @@ def procesar_cobro(payload, reg):
     return True
 
 
+RESERVADOS = {"docs", "perfiles", "panel", "admin", "index", "firmados"}
+
+def _alias_perfil(pid, name, destino):
+    """Enlace corto del perfil: <alias>/ redirige a panel.html?perfil=<id>.
+    Alias desde el nombre (VM TAX SERVICE CORP -> vm-tax), sin chocar con
+    carpetas del sistema ni con el alias de otro perfil."""
+    if destino.exists():
+        try:
+            previo = json.loads(destino.read_text()).get("alias", "")
+            if previo and re.match(r"^[a-z0-9][a-z0-9-]{1,30}$", previo):
+                return previo
+        except Exception:
+            pass
+    import unicodedata
+    limpio = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    palabras = [w for w in re.split(r"[^a-z0-9]+", limpio)
+                if w and w not in ("corp", "srl", "inc", "llc", "service", "services", "the")]
+    base = "-".join(palabras[:2])[:24].strip("-") or pid[:12]
+    alias, n = base, 2
+    while alias in RESERVADOS or (
+            (REPO / alias / "index.html").exists()
+            and pid not in (REPO / alias / "index.html").read_text()):
+        alias = f"{base}-{n}"; n += 1
+    return alias
+
+def _escribir_alias(alias, pid, name):
+    d = REPO / alias; d.mkdir(exist_ok=True)
+    (d / "index.html").write_text(
+        "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">"
+        f"<title>{name} · HST Signs Document</title>"
+        f"<meta http-equiv=\"refresh\" content=\"0;url=../panel.html?perfil={pid}\">"
+        "</head><body><script>"
+        f"location.replace('../panel.html?perfil={pid}');"
+        "</script></body></html>\n")
+
+
 def procesar_perfil(payload):
     """Crea/actualiza/elimina un perfil publicado en perfiles/<id>.json.
 
@@ -285,10 +321,18 @@ def procesar_perfil(payload):
     destino = REPO / "perfiles" / f"{pid}.json"
     if action == "delete":
         cobros = REPO / "perfiles" / f"{pid}.cobros.json"
+        alias_previo = ""
+        if destino.exists():
+            try: alias_previo = json.loads(destino.read_text()).get("alias", "")
+            except Exception: pass
         if destino.exists() or cobros.exists():
             destino.unlink(missing_ok=True)
             cobros.unlink(missing_ok=True)
-            run("git", "add", "-A", f"perfiles/{pid}.json", f"perfiles/{pid}.cobros.json")
+            rutas = [f"perfiles/{pid}.json", f"perfiles/{pid}.cobros.json"]
+            if alias_previo and re.match(r"^[a-z0-9][a-z0-9-]{1,30}$", alias_previo):
+                (REPO / alias_previo / "index.html").unlink(missing_ok=True)
+                rutas.append(f"{alias_previo}/index.html")
+            run("git", "add", "-A", *rutas)
             if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=REPO).returncode:
                 run("git", "-c", "user.name=Heuris", "-c", "user.email=heuristorres@gmail.com",
                     "commit", "-m", f"Eliminar perfil {pid}")
@@ -299,10 +343,13 @@ def procesar_perfil(payload):
         print("perfil ignorado: nombre/código no válidos", pid)
         return False
     destino.parent.mkdir(exist_ok=True)
+    alias = _alias_perfil(pid, name, destino)
+    _escribir_alias(alias, pid, name)
     destino.write_text(json.dumps(
-        {"id": pid, "name": name, "code": code, "active": bool(payload.get("active", True))},
+        {"id": pid, "name": name, "code": code,
+         "active": bool(payload.get("active", True)), "alias": alias},
         ensure_ascii=False))
-    run("git", "add", f"perfiles/{pid}.json")
+    run("git", "add", f"perfiles/{pid}.json", f"{alias}/index.html")
     if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=REPO).returncode:
         run("git", "-c", "user.name=Heuris", "-c", "user.email=heuristorres@gmail.com",
             "commit", "-m", f"Perfil {name}")
