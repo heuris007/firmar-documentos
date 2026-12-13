@@ -2,38 +2,42 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tu panel — Firma de Documentos</title>
+<link rel="icon" type="image/jpeg" href="logo-hst.jpg">
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#eef6f7;color:#123}
-header{background:#0b7285;color:#fff;padding:14px 16px}header h1{font-size:20px;margin:0}header p{margin:4px 0 0;opacity:.92;font-size:14px}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:linear-gradient(180deg,#16283c,#1b2f47 320px,#e8edf3 321px);color:#16283c;min-height:100dvh}
+header{background:#16283c;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;border-bottom:3px solid #d4af37}
+header img{width:52px;height:52px;border-radius:12px;object-fit:cover}
+.logoLock{width:132px;height:132px;border-radius:24px;object-fit:cover;display:block;margin:0 auto 10px}header h1{font-size:20px;margin:0}header p{margin:4px 0 0;opacity:.92;font-size:14px}
 main{max-width:860px;margin:0 auto;padding:14px}
-.card{background:#fff;border-radius:14px;padding:16px;margin:0 0 14px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
-button{background:#0b7285;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:600;cursor:pointer}
-button.sec{background:#e6f7f9;color:#0b7285}button.danger{background:#fff;color:#c92a2a;border:1px solid #f3c2c2}
+.card{background:#fff;border-top:3px solid #d4af37;border-radius:14px;padding:16px;margin:0 0 14px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+button{background:linear-gradient(180deg,#d4af37,#c9a227);color:#16283c;box-shadow:0 1px 4px rgba(22,40,60,.35);border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:600;cursor:pointer}
+button.sec{background:#fff;color:#16283c;border:1px solid #c9a227}button.danger{background:#fff;color:#c92a2a;border:1px solid #f3c2c2}
 button:disabled{opacity:.45;cursor:not-allowed}
-input[type=text],input[type=password]{width:100%;font-size:17px;padding:12px;border:2px solid #bcd;border-radius:10px;margin:6px 0 12px}
+input[type=text],input[type=password]{width:100%;font-size:17px;padding:12px;border:2px solid #c9a227;border-radius:10px;margin:6px 0 12px}
 #code{font-size:22px;letter-spacing:8px;text-align:center}
 label{font-weight:600;font-size:15px}
 .err{color:#c92a2a;font-weight:600}.hint{color:#456;font-size:14px}.ok{color:#2b8a3e;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
-details{margin:0 0 12px}summary{font-size:18px;font-weight:700;cursor:pointer;padding:6px 0}
+details{margin:0 0 12px}summary{font-size:18px;font-weight:700;color:#16283c;cursor:pointer;padding:6px 0}
 .doc{border:1px solid #d7e6e8;border-radius:12px;padding:12px;margin:10px 0}
 .doc b{font-size:16px}.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
-.tag.p{background:#fff4e5;color:#b35c00}.tag.s{background:#e6f7e9;color:#2b8a3e}
+.tag.p{background:#f3ead2;color:#7a5c00}.tag.s{background:#e6f7e9;color:#2b8a3e}
 /* Hoja completa: cada página se ajusta entera a la pantalla (sin recorte)
    para seleccionar los lugares de firma viéndola completa. */
 .page{position:relative;margin:0 auto 12px;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.18);cursor:crosshair;
- width:min(100%,calc((100dvh - 210px)*var(--ar,.773)))}
+ width:min(100%,calc((100dvh - 360px)*var(--ar,.773)))}
 .page canvas{display:block;width:100%;height:100%}
 #editBar{position:sticky;bottom:0;background:#fff;padding:10px 0 calc(10px + env(safe-area-inset-bottom));z-index:5;border-top:1px solid #d7e6e8}
-.spot{position:absolute;border:2px dashed #e8590c;background:rgba(232,89,12,.12);border-radius:6px;display:flex;align-items:center;justify-content:center;color:#d9480f;font-weight:700;font-size:13px}
-.spot .badge{position:absolute;top:2px;left:4px;background:#0b7285;color:#fff;border-radius:999px;padding:1px 7px;font-size:12px}
+.spot{position:absolute;border:2px dashed #c9a227;background:rgba(212,175,55,.18);border-radius:6px;display:flex;align-items:center;justify-content:center;color:#7a5c00;font-weight:700;font-size:13px}
+.spot .badge{position:absolute;top:2px;left:4px;background:#16283c;color:#d4af37;border-radius:999px;padding:1px 7px;font-size:12px}
 #panel,#editor{display:none}
-textarea{width:100%;height:70px;border:2px solid #bcd;border-radius:10px;padding:8px;font-size:12px}
+textarea{width:100%;height:70px;border:2px solid #c9a227;border-radius:10px;padding:8px;font-size:12px}
 </style></head><body>
-<header><h1>Tu panel</h1><p>Firma de Documentos</p></header>
+<header><img src="logo-hst.jpg" alt="HST Signs Document"><div><h1>Tu panel</h1><p>Firma de Documentos</p></div></header>
 <main>
 <section class="card" id="lock">
-  <h2>Introduce tu código</h2>
+  <img class="logoLock" src="logo-hst.jpg" alt="HST Signs Document">
+  <h2 style="text-align:center">Introduce tu código</h2>
   <p class="hint">Para acceder a tu panel debes introducir el código.</p>
   <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Código de acceso">
   <p class="err" id="err"></p>
@@ -146,6 +150,8 @@ async function renderEditPages(){
   };
  }
  drawSpots();
+ const first=box.querySelector('.page');
+ if(first)window.scrollTo({top:first.getBoundingClientRect().top+window.scrollY-8});
 }
 function drawSpots(){
  document.querySelectorAll("#editPages .spot").forEach(el=>el.remove());
@@ -206,7 +212,7 @@ async function showLink(doc){
    $("linkWarn").textContent="✓ Enlace listo. Envía este enlace corto al cliente.";
    $("copyLink").disabled=false;$("shareLink").disabled=false;
   }else{
-   $("linkWarn").textContent="⏳ Enlace activándose… tarda alrededor de un minuto. Podrás copiarlo cuando diga «✓ Enlace listo».";
+   $("linkWarn").textContent="⏳ Enlace activándose… tarda alrededor de un minuto. Podrás copiarlo en cuanto esté listo.";
    $("copyLink").disabled=true;$("shareLink").disabled=true;
   }
  };
