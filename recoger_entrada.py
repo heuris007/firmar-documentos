@@ -14,8 +14,11 @@ Este script, corrido por el vigilante de cada minuto:
      crea su buzón de recepción del firmado y escribe docs/<token>.json+pdf.
      Si el token ya está publicado, no lo sobrescribe.
   4. Revisa los buzones de recepción de documentos del panel público y
-     guarda el firmado en firmados/<token>.pdf (local, no se publica)
-     cuando llega uno nuevo.
+     guarda el firmado en firmados/<token>.pdf cuando llega uno nuevo.
+     Además publica la marca de firmado docs/<token>.firmado.json
+     {token, signerName, signedAt} y el PDF firmado
+     docs/<token>-firmado.pdf, para que el panel público lo mueva solo
+     de Pendientes a «Tus documentos» con Ver/Descargar firmado.
 
 Registro local (nunca se publica): buzon-entrada.json
   {uuid, expiresAt, seenRequests[], panelTokens{token:{title,signedAt}}}
@@ -160,8 +163,31 @@ def publicar_nuevos(reg):
     return publicados
 
 
+def publicar_marca_firmado(token, signer, signed_at, pdf):
+    """Publica marca + PDF firmado para que el panel se entere solo.
+
+    Sin teléfono/correo/código: solo token, quién firmó y cuándo, igual
+    que el documento ya publicado en docs/<token>.json.
+    """
+    docs = REPO / "docs"
+    docs.mkdir(exist_ok=True)
+    marca = {"token": token, "signerName": signer, "signedAt": signed_at,
+             "signedPdf": f"docs/{token}-firmado.pdf"}
+    (docs / f"{token}.firmado.json").write_text(
+        json.dumps(marca, ensure_ascii=False))
+    (docs / f"{token}-firmado.pdf").write_bytes(pdf)
+    run("git", "add", f"docs/{token}.firmado.json", f"docs/{token}-firmado.pdf")
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=REPO).returncode:
+        run("git", "-c", "user.name=Heuris", "-c", "user.email=heuristorres@gmail.com",
+            "commit", "-m", f"Firmado: {token}")
+        run("git", "push")
+        print("MARCA DE FIRMADO publicada", token)
+    else:
+        print("marca de firmado ya publicada", token)
+
+
 def recoger_firmados(reg):
-    """Guarda localmente el firmado de documentos del panel público."""
+    """Guarda el firmado y publica su marca para el panel público."""
     recibidos_path = REPO / "recibidos.json"
     recibidos = json.loads(recibidos_path.read_text()) if recibidos_path.exists() else {}
     nuevos = []
@@ -183,6 +209,15 @@ def recoger_firmados(reg):
                 continue
             marca = r.get("uuid")
             if info.get("signedRequest") == marca:
+                # Ya recogido: si falta la marca pública, publícala ahora.
+                local = REPO / "firmados" / f"{token}.pdf"
+                if local.exists() and not (REPO / "docs" / f"{token}.firmado.json").exists():
+                    signer = payload.get("signerName", "") or info.get("signerName", "")
+                    info["signedBy"] = signer
+                    publicar_marca_firmado(token, signer,
+                                           info.get("signedAt") or datetime.now(timezone.utc).isoformat(),
+                                           local.read_bytes())
+                    nuevos.append((info.get("title", token), signer, token))
                 break
             try:
                 pdf = base64.b64decode(payload["signedPdfBase64"], validate=True)
@@ -195,9 +230,24 @@ def recoger_firmados(reg):
             (destino / f"{token}.pdf").write_bytes(pdf)
             info["signedRequest"] = marca
             info["signedAt"] = datetime.now(timezone.utc).isoformat()
+            info["signedBy"] = payload.get("signerName", "") or info.get("signerName", "")
+            publicar_marca_firmado(token, info["signedBy"], info["signedAt"], pdf)
             nuevos.append((info.get("title", token), payload.get("signerName", ""), token))
             print("FIRMADO recogido", info.get("title"), "por", payload.get("signerName"))
             break
+        else:
+            # Retroactivo: firmado recogido antes de existir la marca
+            # (p. ej. «F» de Ramon) o marca que faltó publicar.
+            local = REPO / "firmados" / f"{token}.pdf"
+            marca_path = REPO / "docs" / f"{token}.firmado.json"
+            if info.get("signedAt") and local.exists() and not marca_path.exists():
+                publicar_marca_firmado(
+                    token,
+                    info.get("signedBy") or info.get("signerName", ""),
+                    info["signedAt"], local.read_bytes())
+                nuevos.append((info.get("title", token),
+                               info.get("signedBy") or info.get("signerName", ""), token))
+                print("MARCA retroactiva", info.get("title"), token)
     return nuevos
 
 

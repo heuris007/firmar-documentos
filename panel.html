@@ -60,7 +60,7 @@ textarea{width:100%;height:70px;border:2px solid #c9a227;border-radius:10px;padd
   <div class="card">
     <button id="newdoc" style="width:100%">＋ Nuevo documento</button>
     <div class="row"><button class="sec" id="block">Bloquear panel</button></div>
-    <p class="hint">Tus documentos se guardan en este navegador. Al guardar uno nuevo se crea su enlace corto del cliente: tarda alrededor de un minuto en activarse y aquí verás «✓ Enlace listo». El firmado regresa solo a tu panel de Muse.</p>
+    <p class="hint">Tus documentos se guardan en este navegador. Al guardar uno nuevo se crea su enlace corto del cliente: tarda alrededor de un minuto en activarse y aquí verás «✓ Enlace listo». Cuando el cliente firma, el documento pasa solo a «Tus documentos» como firmado, con ver y descargar.</p>
   </div>
 
   <div class="card" id="editor">
@@ -324,7 +324,9 @@ async function render(){
   el.innerHTML="<b>"+esc(d.title)+'</b><span class="tag '+(d.status==="firmado"?"s":"p")+'">'+
     (d.status==="firmado"?"✓ Firmado":"Pendiente")+"</span>"+
     '<p class="hint">Para: '+esc(d.signerName)+
-    (d.sample||d.status==="firmado"?"":d.linkActive?" · ✓ Enlace listo":" · ⏳ Enlace activándose")+"</p>";
+    (d.sample||d.status==="firmado"?"":d.linkActive?" · ✓ Enlace listo":" · ⏳ Enlace activándose")+
+    (d.status==="firmado"&&d.signedBy?" · Firmado por "+esc(d.signedBy):"")+
+    (d.status==="firmado"&&d.signedAt?" · "+esc(new Date(d.signedAt).toLocaleString("es",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})):"")+"</p>";
   const row=document.createElement("div");row.className="row";
   const bLink=document.createElement("button");bLink.textContent="Enlace del cliente";
   bLink.onclick=()=>showLink(d);row.appendChild(bLink);
@@ -335,11 +337,16 @@ async function render(){
      d.signedBytes=await f.arrayBuffer();d.status="firmado";await putDoc(d);render();};
    bImp.onclick=()=>inp.click();row.appendChild(bImp);row.appendChild(inp);
   }
-  if(d.status==="firmado"&&d.signedBytes){
+  if(d.status==="firmado"&&(d.signedBytes||d.signedUrl)){
    const bView=document.createElement("button");bView.className="sec";bView.textContent="Ver firmado";
-   bView.onclick=()=>window.open(URL.createObjectURL(new Blob([d.signedBytes],{type:"application/pdf"})),"_blank");
+   bView.onclick=()=>window.open(d.signedBytes?URL.createObjectURL(new Blob([d.signedBytes],{type:"application/pdf"})):d.signedUrl,"_blank");
    const bDl=document.createElement("button");bDl.className="sec";bDl.textContent="Descargar firmado";
-   bDl.onclick=()=>download(new Blob([d.signedBytes],{type:"application/pdf"}),d.title+" - firmado.pdf");
+   bDl.onclick=async()=>{
+    if(d.signedBytes){download(new Blob([d.signedBytes],{type:"application/pdf"}),d.title+" - firmado.pdf");return;}
+    try{const r=await fetch(d.signedUrl,{cache:"no-store"});if(!r.ok)throw 0;
+      download(await r.blob(),d.title+" - firmado.pdf");}
+    catch(e){window.open(d.signedUrl,"_blank");}
+   };
    row.appendChild(bView);row.appendChild(bDl);
   }
   const bDel=document.createElement("button");bDel.className="danger";bDel.textContent="Eliminar documento";
@@ -352,9 +359,40 @@ async function render(){
  };
  $("pendList").innerHTML=pend.length?"":'<p class="hint">No hay documentos pendientes.</p>';
  pend.forEach(d=>$("pendList").appendChild(card(d)));
- $("signedList").innerHTML=signed.length?"":'<p class="hint">Aquí aparecerán los documentos firmados que importes.</p>';
+ $("signedList").innerHTML=signed.length?"":'<p class="hint">Aquí aparecerán solos los documentos firmados.</p>';
  signed.forEach(d=>$("signedList").appendChild(card(d)));
+ checkSigned(docs);
 }
+// ---------- Firmado automático ----------
+// El vigilante publica docs/<token>.firmado.json + docs/<token>-firmado.pdf
+// al recoger el firmado. El panel lo consulta por la API de GitHub al abrir
+// y cada 20 s, y mueve solo el documento a «Tus documentos» como firmado.
+let checkingSigned=false;
+async function checkSigned(docs){
+ if(checkingSigned||$("panel").style.display==="none")return;
+ const pend=(docs||[]).filter(d=>!d.sample&&d.status!=="firmado"&&d.token);
+ if(!pend.length)return;
+ checkingSigned=true;
+ let changed=false;
+ for(const d of pend){
+  try{
+   const r=await fetch(API+"docs/"+d.token+".firmado.json?cb="+Date.now(),
+     {cache:"no-store",headers:{Accept:"application/vnd.github.raw+json"}});
+   if(!r.ok)continue;
+   const m=await r.json();
+   if(m.token!==d.token)continue;
+   d.status="firmado";d.signedBy=m.signerName||d.signerName;d.signedAt=m.signedAt||null;
+   d.signedUrl="https://raw.githubusercontent.com/heuris007/firmar-documentos/main/docs/"+d.token+"-firmado.pdf";d.linkActive=true;
+   await putDoc(d);changed=true;
+  }catch(e){}
+ }
+ checkingSigned=false;
+ if(changed)render();
+}
+setInterval(async()=>{
+ if($("panel").style.display==="none")return;
+ try{checkSigned(await allDocs());}catch(e){}
+},20000);
 openDb().catch(()=>{});
 $("code").focus();
 </script></body></html>
