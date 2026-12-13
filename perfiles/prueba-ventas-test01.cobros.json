@@ -1,15 +1,11 @@
 {
  "id": "prueba-ventas-test01",
  "priceUsd": 1,
- "pendingCount": 1,
- "pendingAmountUsd": 1,
- "pending": [
-  {
-   "token": "65bb51b77c0969ca9eaa1a49cb2ad8c8",
-   "title": "PRUEBA perfil ventas",
-   "signedBy": "Cliente Ficticio",
-   "signedAt": "2026-12-13T11:31:13.276104+00:00"
-  }
- ],
+ "freeTotal": 10,
+ "freeUsed": 1,
+ "totalSigned": 1,
+ "pendingCount": 0,
+ "pendingAmountUsd": 0,
+ "pending": [],
  "history": []
 }

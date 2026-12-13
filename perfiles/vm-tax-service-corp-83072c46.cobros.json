@@ -1,15 +1,11 @@
 {
  "id": "vm-tax-service-corp-83072c46",
  "priceUsd": 1,
- "pendingCount": 1,
- "pendingAmountUsd": 1,
- "pending": [
-  {
-   "token": "fca554c0a03d25f933431131da81a1bd",
-   "title": "Ramon 2",
-   "signedBy": "Ramon Santos",
-   "signedAt": "2026-12-13T11:48:52.971498+00:00"
-  }
- ],
+ "freeTotal": 10,
+ "freeUsed": 1,
+ "totalSigned": 1,
+ "pendingCount": 0,
+ "pendingAmountUsd": 0,
+ "pending": [],
  "history": []
 }
