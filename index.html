@@ -63,7 +63,7 @@ function token(){const m=location.hash.match(/#\/firmar\/([A-Za-z0-9_-]+)/);retu
 const API="https://api.github.com/repos/heuris007/firmar-documentos/contents/";
 async function fetchDoc(t,ext){
  try{
-  const r=await fetch(API+"docs/"+t+"."+ext,{cache:"no-store",headers:{Accept:"application/vnd.github.raw+json"}});
+  const r=await fetch(API+"docs/"+t+"."+ext+"?cb="+Date.now(),{cache:"no-store",headers:{Accept:"application/vnd.github.raw+json"}});
   if(r.ok)return r;
  }catch(e){}
  const r=await fetch("docs/"+t+"."+ext,{cache:"no-store"});
