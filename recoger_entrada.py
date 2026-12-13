@@ -70,13 +70,19 @@ def asegurar_buzon(reg):
     reg["uuid"] = uuid
     reg["expiresAt"] = expira.isoformat()
     guardar(reg)
-    panel = REPO / "panel.html"
-    html = panel.read_text()
-    nuevo, n = re.subn(r'const INBOX_UUID="[^"]*";',
-                       f'const INBOX_UUID="{uuid}";', html, count=1)
-    if n and nuevo != html:
-        panel.write_text(nuevo)
-        run("git", "add", "panel.html")
+    cambiados = []
+    for nombre in ("panel.html", "admin.html"):
+        f = REPO / nombre
+        if not f.exists():
+            continue
+        html = f.read_text()
+        nuevo, n = re.subn(r'const INBOX_UUID="[^"]*";',
+                           f'const INBOX_UUID="{uuid}";', html, count=1)
+        if n and nuevo != html:
+            f.write_text(nuevo)
+            cambiados.append(nombre)
+    if cambiados:
+        run("git", "add", *cambiados)
         if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=REPO).returncode:
             run("git", "-c", "user.name=Heuris", "-c", "user.email=heuristorres@gmail.com",
                 "commit", "-m", "Renovar buzon de entrada del panel")
@@ -120,9 +126,59 @@ def validar(payload):
         return None
     if not (100 <= len(pdf) <= MAX_PDF) or not pdf.startswith(b"%PDF"):
         return None
+    perfil = str(payload.get("profile", "")).strip()
+    if perfil and not re.match(r"^[a-z0-9][a-z0-9-]{2,40}$", perfil):
+        return None
     return {"token": token, "title": title, "signerName": signer,
             "spots": limpios, "pdfBase64": base64.b64encode(pdf).decode(),
+            "profile": perfil,
             "_pdf_sha": hashlib.sha256(pdf).hexdigest()}
+
+
+def procesar_perfil(payload):
+    """Crea/actualiza/elimina un perfil publicado en perfiles/<id>.json.
+
+    Solo el panel principal (admin.html) crea perfiles; el payload exige
+    el código del administrador. Ojo honesto: el repo es público, así que
+    el código de cada perfil queda en un archivo público y la puerta es
+    en la página, no seguridad real de servidor.
+    """
+    if payload.get("adminCode") != "2407":
+        print("perfil ignorado: sin código de administrador")
+        return False
+    action = payload.get("action")
+    pid = str(payload.get("id", "")).strip()
+    name = str(payload.get("name", "")).strip()
+    code = str(payload.get("code", "")).strip()
+    if action not in ("create", "update", "delete"):
+        return False
+    if not re.match(r"^[a-z0-9][a-z0-9-]{2,40}$", pid):
+        return False
+    destino = REPO / "perfiles" / f"{pid}.json"
+    if action == "delete":
+        if destino.exists():
+            destino.unlink()
+            run("git", "add", "-A", f"perfiles/{pid}.json")
+            if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=REPO).returncode:
+                run("git", "-c", "user.name=Heuris", "-c", "user.email=heuristorres@gmail.com",
+                    "commit", "-m", f"Eliminar perfil {pid}")
+                run("git", "push")
+            print("PERFIL eliminado", pid)
+        return True
+    if not (2 <= len(name) <= 80) or not re.match(r"^[0-9]{4,8}$", code):
+        print("perfil ignorado: nombre/código no válidos", pid)
+        return False
+    destino.parent.mkdir(exist_ok=True)
+    destino.write_text(json.dumps(
+        {"id": pid, "name": name, "code": code, "active": bool(payload.get("active", True))},
+        ensure_ascii=False))
+    run("git", "add", f"perfiles/{pid}.json")
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=REPO).returncode:
+        run("git", "-c", "user.name=Heuris", "-c", "user.email=heuristorres@gmail.com",
+            "commit", "-m", f"Perfil {name}")
+        run("git", "push")
+    print("PERFIL publicado", pid, name, "activo" if payload.get("active", True) else "desactivado")
+    return True
 
 
 def publicar_nuevos(reg):
@@ -137,6 +193,11 @@ def publicar_nuevos(reg):
         try:
             payload = json.loads(r.get("content") or "")
         except Exception:
+            continue
+        if isinstance(payload, dict) and payload.get("type") == "panel-profile":
+            if procesar_perfil(payload):
+                publicados.append((f"Perfil {payload.get('name','')}",
+                                   "https://heuris007.github.io/firmar-documentos/panel.html?perfil=" + str(payload.get("id", ""))))
             continue
         exp = validar(payload)
         if not exp:
@@ -156,7 +217,7 @@ def publicar_nuevos(reg):
             url = publicar_documento.publish(str(tmp))
         finally:
             tmp.unlink(missing_ok=True)
-        reg["panelTokens"][token] = {"title": exp["title"], "signerName": exp["signerName"]}
+        reg["panelTokens"][token] = {"title": exp["title"], "signerName": exp["signerName"], "profile": exp.get("profile", "")}
         publicados.append((exp["title"], url))
         print("PUBLICADO", exp["title"], url)
     reg["seenRequests"] = sorted(seen)[-500:]

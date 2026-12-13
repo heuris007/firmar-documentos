@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Panel principal — HST Signs Document</title>
+<link rel="icon" type="image/jpeg" href="logo-hst.jpg">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:linear-gradient(180deg,#16283c,#1b2f47 320px,#e8edf3 321px);color:#16283c;min-height:100dvh}
+header{background:#16283c;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;border-bottom:3px solid #d4af37}
+header img{width:52px;height:52px;border-radius:12px;object-fit:cover}
+.logoLock{width:132px;height:132px;border-radius:24px;object-fit:cover;display:block;margin:0 auto 10px}
+header h1{font-size:20px;margin:0}header p{margin:4px 0 0;opacity:.92;font-size:14px}
+main{max-width:860px;margin:0 auto;padding:14px}
+.card{background:#fff;border-top:3px solid #d4af37;border-radius:14px;padding:16px;margin:0 0 14px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+button{background:linear-gradient(180deg,#d4af37,#c9a227);color:#16283c;border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:600;cursor:pointer}
+button.sec{background:#fff;color:#16283c;border:1px solid #c9a227}button.danger{background:#fff;color:#c92a2a;border:1px solid #f3c2c2}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=text]{width:100%;font-size:17px;padding:12px;border:2px solid #c9a227;border-radius:10px;margin:6px 0 12px}
+#code{font-size:22px;letter-spacing:8px;text-align:center}
+label{font-weight:600;font-size:15px}
+.err{color:#c92a2a;font-weight:600}.hint{color:#456;font-size:14px}.ok{color:#2b8a3e;font-weight:600}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.doc{border:1px solid #d7e6e8;border-radius:12px;padding:12px;margin:10px 0;word-break:break-all}
+.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
+.tag.a{background:#e6f7e9;color:#2b8a3e}.tag.d{background:#fdecec;color:#c92a2a}
+#admin{display:none}textarea{width:100%;height:56px;border:2px solid #c9a227;border-radius:10px;padding:8px;font-size:13px}
+</style></head><body>
+<header><img src="logo-hst.jpg" alt="HST Signs Document"><div><h1>Panel principal</h1><p>HST Signs Document · Administrador</p></div></header>
+<main>
+<section class="card" id="lock">
+  <img class="logoLock" src="logo-hst.jpg" alt="HST Signs Document">
+  <h2 style="text-align:center">Panel principal</h2>
+  <p class="hint">Solo el administrador entra aquí. Introduce tu código.</p>
+  <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••" aria-label="Código del administrador">
+  <p class="err" id="err"></p>
+  <button id="enter" style="width:100%">Entrar</button>
+</section>
+<section id="admin">
+  <div class="card">
+    <h2 style="margin-top:0">Crear perfil</h2>
+    <label>Nombre del cliente o negocio</label>
+    <input type="text" id="pName" placeholder="Ej.: Confecciones Marygermis">
+    <label>Código de acceso del perfil</label>
+    <div class="row" style="margin-top:0">
+      <input type="text" id="pCode" inputmode="numeric" maxlength="8" placeholder="Ej.: 1357" style="flex:1;min-width:140px">
+      <button class="sec" id="genCode" type="button">Generar código</button>
+    </div>
+    <p class="err" id="pErr"></p>
+    <button id="create" style="width:100%">Crear perfil</button>
+    <p class="hint">Al crearlo obtienes el enlace de su panel y su código para entregárselos. Tarda alrededor de un minuto en activarse. Solo tú puedes crear perfiles: en el panel de cada perfil no existe esa opción.</p>
+    <div class="row"><button class="sec" id="block">Bloquear panel principal</button></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Perfiles</h2>
+    <div id="list"></div>
+  </div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const INBOX_UUID="730b26f3-8f95-4052-94d3-6f46f75d873d";
+const BASE=location.origin+location.pathname.replace(/admin\.html$/,"");
+const API="https://api.github.com/repos/heuris007/firmar-documentos/contents/";
+const esc=s=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let profiles=[];
+try{profiles=JSON.parse(localStorage.getItem("hst-perfiles")||"[]");}catch(e){profiles=[];}
+const save=()=>localStorage.setItem("hst-perfiles",JSON.stringify(profiles));
+const linkOf=p=>BASE+"panel.html?perfil="+p.id;
+function enter(){
+ if($("code").value.trim()==="2407"){$("lock").style.display="none";$("admin").style.display="block";$("err").textContent="";render();}
+ else{$("err").textContent="Código incorrecto";$("code").value="";$("code").focus();}
+}
+$("enter").onclick=enter;
+$("code").addEventListener("keydown",e=>{if(e.key==="Enter")enter();});
+$("block").onclick=()=>{$("admin").style.display="none";$("lock").style.display="block";$("code").value="";$("code").focus();};
+$("genCode").onclick=()=>{$("pCode").value=String(1000+Math.floor(Math.random()*9000));};
+async function sendProfile(p,action){
+ const body=JSON.stringify({type:"panel-profile",action,id:p.id,name:p.name,code:p.code,active:p.active,adminCode:"2407"});
+ const r=await fetch("https://webhook.site/"+INBOX_UUID,{method:"POST",headers:{"Content-Type":"application/json"},body});
+ if(!r.ok)throw new Error("envío rechazado ("+r.status+")");
+}
+async function published(p){
+ try{
+  const r=await fetch(API+"perfiles/"+p.id+".json?cb="+Date.now(),{cache:"no-store",headers:{Accept:"application/vnd.github.raw+json"}});
+  if(!r.ok)return false;
+  const j=await r.json();
+  return j.id===p.id&&String(j.code)===String(p.code)&&!!j.active===!!p.active;
+ }catch(e){return false;}
+}
+$("create").onclick=async()=>{
+ const name=$("pName").value.trim(),code=$("pCode").value.trim();
+ if(name.length<2||!/^[0-9]{4,8}$/.test(code)){
+  $("pErr").textContent="Escribe el nombre y un código de 4 a 8 números.";return;}
+ $("pErr").textContent="";
+ const slug=name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,24)||"perfil";
+ const rnd=Array.from(crypto.getRandomValues(new Uint8Array(4)),x=>x.toString(16).padStart(2,"0")).join("");
+ const p={id:slug+"-"+rnd,name,code,active:true,ready:false,created:Date.now()};
+ profiles.unshift(p);save();render();
+ try{await sendProfile(p,"create");}
+ catch(e){$("pErr").textContent="Se guardó, pero no se pudo enviar a activar. Toca «Reactivar» o vuelve a intentarlo en un minuto.";}
+ $("pName").value="";$("pCode").value="";
+};
+async function render(){
+ const list=$("list");list.innerHTML=profiles.length?"":'<p class="hint">Todavía no has creado perfiles.</p>';
+ for(const p of profiles){
+  const el=document.createElement("div");el.className="doc";
+  el.innerHTML="<b>"+esc(p.name)+'</b><span class="tag '+(p.active?"a":"d")+'">'+(p.active?"Activo":"Desactivado")+"</span>"+
+   '<p class="hint">Código: <b>'+esc(p.code)+"</b> · "+(p.ready?"✓ Listo":"⏳ Activándose…")+"</p>"+
+   '<textarea readonly>'+esc(linkOf(p))+"</textarea>";
+  const row=document.createElement("div");row.className="row";
+  const bCopy=document.createElement("button");bCopy.textContent="Copiar enlace y código";
+  bCopy.onclick=async()=>{
+   const txt="Tu panel de firma: "+linkOf(p)+"\nCódigo de acceso: "+p.code;
+   try{await navigator.clipboard.writeText(txt);bCopy.textContent="✓ Copiado";}
+   catch(e){el.querySelector("textarea").select();document.execCommand("copy");}
+  };
+  const bShare=document.createElement("button");bShare.className="sec";bShare.textContent="Compartir";
+  bShare.onclick=async()=>{
+   const txt="Tu panel de firma: "+linkOf(p)+"\nCódigo de acceso: "+p.code;
+   if(navigator.share){try{await navigator.share({title:"Tu panel de firma",text:txt});}catch(e){}}
+   else bCopy.click();
+  };
+  const bTog=document.createElement("button");bTog.className="sec";
+  bTog.textContent=p.active?"Desactivar perfil":"Reactivar perfil";
+  bTog.onclick=async()=>{p.active=!p.active;p.ready=false;save();render();
+   try{await sendProfile(p,"update");}catch(e){}};
+  const bDel=document.createElement("button");bDel.className="danger";bDel.textContent="Eliminar perfil";
+  bDel.onclick=async()=>{
+   if(!confirm("¿Eliminar el perfil «"+p.name+"»? Su enlace dejará de funcionar."))return;
+   profiles=profiles.filter(x=>x.id!==p.id);save();render();
+   try{await sendProfile(p,"delete");}catch(e){}
+  };
+  row.append(bCopy,bShare,bTog,bDel);el.appendChild(row);list.appendChild(el);
+ }
+ checkReady();
+}
+let checking=false;
+async function checkReady(){
+ if(checking||$("admin").style.display==="none")return;
+ checking=true;let changed=false;
+ for(const p of profiles){
+  if(p.ready)continue;
+  if(await published(p)){p.ready=true;changed=true;}
+ }
+ checking=false;
+ if(changed){save();render();}
+}
+setInterval(checkReady,15000);
+$("code").focus();
+</script></body></html>

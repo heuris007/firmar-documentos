@@ -45,13 +45,13 @@ details{margin:0 0 12px}summary{font-size:18px;font-weight:700;color:#16283c;cur
 #panel,#editor{display:none}
 textarea{width:100%;height:70px;border:2px solid #c9a227;border-radius:10px;padding:8px;font-size:12px}
 </style></head><body>
-<header><img src="logo-hst.jpg" alt="HST Signs Document"><div><h1>Tu panel</h1><p>Firma de Documentos</p></div></header>
+<header><img src="logo-hst.jpg" alt="HST Signs Document"><div><h1 id="panelTitle">Tu panel</h1><p id="panelSub">Firma de Documentos</p></div></header>
 <main>
 <section class="card" id="lock">
   <img class="logoLock" src="logo-hst.jpg" alt="HST Signs Document">
   <h2 style="text-align:center">Introduce tu código</h2>
   <p class="hint">Para acceder a tu panel debes introducir el código.</p>
-  <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="Código de acceso">
+  <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••" aria-label="Código de acceso">
   <p class="err" id="err"></p>
   <button id="enter" style="width:100%">Entrar</button>
 </section>
@@ -122,6 +122,22 @@ const $=id=>document.getElementById(id);
 const INBOX_UUID="730b26f3-8f95-4052-94d3-6f46f75d873d";
 const BASE=location.origin+location.pathname.replace(/panel\.html$/,"");
 const API="https://api.github.com/repos/heuris007/firmar-documentos/contents/";
+const PROFILE_ID=new URLSearchParams(location.search).get("perfil")||"";
+let PROFILE=null;
+async function loadProfile(){
+ if(!PROFILE_ID)return true;
+ try{
+  const r=await fetch(API+"perfiles/"+encodeURIComponent(PROFILE_ID)+".json?cb="+Date.now(),
+    {cache:"no-store",headers:{Accept:"application/vnd.github.raw+json"}});
+  if(!r.ok)throw 0;
+  PROFILE=await r.json();
+  if(PROFILE.id!==PROFILE_ID)throw 0;
+  $("panelTitle").textContent=PROFILE.name;
+  $("panelSub").textContent="Firma de Documentos · "+PROFILE.name;
+  document.title=PROFILE.name+" — Firma de Documentos";
+  return true;
+ }catch(e){PROFILE=null;return false;}
+}
 const SAMPLE={id:"muestra",title:"Documento de muestra",signerName:"Cliente de Prueba",status:"pendiente",sample:true,
  link:location.origin+location.pathname.replace(/panel\.html$/,"")+"#/firmar/9be495e97b1000796db405b71af05a006a7f",spots:[],created:0};
 // ---------- IndexedDB ----------
@@ -138,9 +154,17 @@ const allDocs=()=>tx("readonly",s=>s.getAll()).then(a=>(a||[]).sort((x,y)=>y.cre
 const putDoc=d=>tx("readwrite",s=>s.put(d));
 const delDoc=id=>tx("readwrite",s=>s.delete(id));
 // ---------- Código ----------
-function enter(){
- if($("code").value.trim()==="2407"){$("lock").style.display="none";$("panel").style.display="block";$("err").textContent="";render();}
- else{$("err").textContent="Código incorrecto";$("code").value="";$("code").focus();}
+async function enter(){
+ if(PROFILE_ID){
+  if(!PROFILE&&!(await loadProfile())){
+   $("err").textContent="Este perfil todavía se está activando o no existe. Espera un minuto y vuelve a intentarlo.";return;}
+  if(!PROFILE.active){
+   $("err").textContent="Este perfil está desactivado. Contacta al administrador.";return;}
+  if($("code").value.trim()!==String(PROFILE.code)){
+   $("err").textContent="Código incorrecto";$("code").value="";$("code").focus();return;}
+ }else if($("code").value.trim()!=="2407"){
+  $("err").textContent="Código incorrecto";$("code").value="";$("code").focus();return;}
+ $("lock").style.display="none";$("panel").style.display="block";$("err").textContent="";render();
 }
 $("enter").onclick=enter;
 $("code").addEventListener("keydown",e=>{if(e.key==="Enter")enter();});
@@ -246,7 +270,7 @@ function bytesToB64(bytes){
 const shortLink=doc=>BASE+"#/firmar/"+doc.token;
 async function sendToInbox(doc){
  const body=JSON.stringify({type:"panel-doc",token:doc.token,title:doc.title,
-   signerName:doc.signerName,spots:doc.spots,
+   signerName:doc.signerName,spots:doc.spots,profile:doc.profile||"",
    pdfBase64:bytesToB64(new Uint8Array(doc.pdfBytes))});
  const r=await fetch("https://webhook.site/"+INBOX_UUID,
    {method:"POST",headers:{"Content-Type":"application/json"},body});
@@ -301,7 +325,7 @@ $("saveDoc").onclick=async()=>{
   $("editErr").textContent="Completa título, nombre del cliente, sube el PDF y marca al menos un lugar de firma.";return;}
  $("editErr").textContent="";
  const doc={id:"d"+Date.now().toString(36),token:newToken(),title,signerName:signer,status:"pendiente",
-   spots:editSpots.slice(),pdfBytes:editPdfBytes,created:Date.now(),linkActive:false};
+   spots:editSpots.slice(),pdfBytes:editPdfBytes,profile:PROFILE_ID,created:Date.now(),linkActive:false};
  await putDoc(doc);
  try{await sendToInbox(doc);}
  catch(e){$("editErr").textContent="Se guardó, pero no se pudo enviar a activar el enlace. Toca «Enlace del cliente» para reintentarlo.";}
@@ -315,7 +339,8 @@ function download(blob,name){const a=document.createElement("a");a.href=URL.crea
 async function render(){
  let docs=[];
  try{docs=await allDocs();}catch(e){}
- if(!localStorage.getItem("muestra-borrada"))docs=[SAMPLE].concat(docs);
+ docs=docs.filter(d=>(d.profile||"")===PROFILE_ID);
+ if(!PROFILE_ID&&!localStorage.getItem("muestra-borrada"))docs=[SAMPLE].concat(docs);
  const pend=docs.filter(d=>d.status!=="firmado"),signed=docs.filter(d=>d.status==="firmado");
  $("pendSum").textContent="Pendientes ("+pend.length+")";
  $("signedSum").textContent="Tus documentos ("+signed.length+")";
@@ -370,7 +395,7 @@ async function render(){
 let checkingSigned=false;
 async function checkSigned(docs){
  if(checkingSigned||$("panel").style.display==="none")return;
- const pend=(docs||[]).filter(d=>!d.sample&&d.status!=="firmado"&&d.token);
+ const pend=(docs||[]).filter(d=>!d.sample&&d.status!=="firmado"&&d.token&&(d.profile||"")===PROFILE_ID);
  if(!pend.length)return;
  checkingSigned=true;
  let changed=false;
@@ -393,6 +418,6 @@ setInterval(async()=>{
  if($("panel").style.display==="none")return;
  try{checkSigned(await allDocs());}catch(e){}
 },20000);
-openDb().catch(()=>{});
+openDb().catch(()=>{});loadProfile();
 $("code").focus();
 </script></body></html>
