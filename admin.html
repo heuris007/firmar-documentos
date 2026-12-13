@@ -76,6 +76,8 @@ function enter(){
 }
 $("enter").onclick=enter;
 $("code").addEventListener("keydown",e=>{if(e.key==="Enter")enter();});
+// Al completar el código se abre solo, sin tocar Entrar.
+$("code").addEventListener("input",()=>{if($("code").value.trim().length>=4)enter();});
 $("block").onclick=()=>{$("admin").style.display="none";$("lock").style.display="block";$("code").value="";$("code").focus();};
 $("genCode").onclick=()=>{$("pCode").value=String(1000+Math.floor(Math.random()*9000));};
 async function sendProfile(p,action){

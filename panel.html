@@ -168,6 +168,13 @@ async function enter(){
 }
 $("enter").onclick=enter;
 $("code").addEventListener("keydown",e=>{if(e.key==="Enter")enter();});
+// Al completar el código se abre solo, sin tocar Entrar.
+$("code").addEventListener("input",async()=>{
+ const v=$("code").value.trim();
+ if(PROFILE_ID&&!PROFILE)await loadProfile();
+ const largo=PROFILE_ID&&PROFILE?String(PROFILE.code).length:4;
+ if(v.length>=largo)enter();
+});
 $("block").onclick=()=>{$("panel").style.display="none";$("lock").style.display="block";$("code").value="";$("code").focus();};
 // ---------- Editor ----------
 let editPdfBytes=null,editSpots=[],editPages=0,markPage=0;
